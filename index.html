@@ -3157,7 +3157,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
       <div class="bigBox">
         <div class="bigBox-head"><h2>Sorğular</h2></div>
         <table>
-          <thead><tr><th>Kuryer</th><th>Məbləğ</th><th>Kart/IBAN</th><th>Tarix</th><th>Status</th><th>Əməliyyat</th></tr></thead>
+          <thead><tr><th>Kuryer</th><th>Köçürüləcək</th><th>Kart/IBAN</th><th>Tarix</th><th>Status</th><th>Əməliyyat</th></tr></thead>
           <tbody id="withdrawalsCourierBody"></tbody>
         </table>
         <div id="withdrawalsCourierEmpty" class="empty-state hidden"><b>Pul çıxarma sorğusu yoxdur</b></div>
@@ -5271,6 +5271,21 @@ function withdrawalTypeLabel(w) {
 }
 
 function isCourierWithdrawal(w) { return w.type === 'courier' || !!w.courierId; }
+/* Kuryer komissiyası: 10–20 AZN = 1, (20–30] = 2, (30–40] = 3 ... (kuryer tətbiqində eyni düstur).
+   Məbləğdən burada yenidən hesablanır; "holder" sahəsi olmayan köhnə sorğulara tətbiq edilmir. */
+function withdrawalCommission(w) {
+  if (!isCourierWithdrawal(w) || !w.holder) return 0;
+  return Math.max(1, Math.ceil(Math.round(Number(w.amount || 0) * 100) / 1000) - 1);
+}
+function withdrawalPayout(w) { return Number(w.amount || 0) - withdrawalCommission(w); }
+function copyText(text) {
+  const fallback = () => {
+    const a = document.createElement('textarea'); a.value = text; document.body.appendChild(a); a.select();
+    const ok = document.execCommand('copy'); a.remove();
+    if (!ok) throw new Error('copy failed');
+  };
+  return navigator.clipboard ? navigator.clipboard.writeText(text).catch(fallback) : Promise.resolve().then(fallback);
+}
 
 function renderWithdrawalsFor(kind) {
   const K = kind === 'courier' ? 'Courier' : 'Restaurant';
@@ -5294,8 +5309,8 @@ function renderWithdrawalsFor(kind) {
     return `
       <tr>
         <td>${esc(withdrawalPartyName(w))}</td>
-        <td><b>${money(w.amount)} AZN</b></td>
-        <td>${esc(maskCard(w.card))}</td>
+        <td><b>${money(withdrawalPayout(w))} AZN</b>${withdrawalCommission(w) ? `<br><small>Balansdan ${money(w.amount)} · komissiya ${money(withdrawalCommission(w))}</small>` : ''}</td>
+        <td>${esc(maskCard(w.card))}${w.holder ? `<br><small>${esc(w.holder)}</small>` : ''}${window.__isOwner && w.card ? `<br><button class="btn-secondary" data-action="copy-withdrawal-card" data-id="${w.id}">📋 Kartı kopyala</button>` : ''}</td>
         <td>${fmtDate(w.createdAt)}</td>
         <td>${statusBadge}</td>
         <td style="display:flex;gap:6px;flex-wrap:wrap;">${actions}</td>
@@ -5305,7 +5320,7 @@ function renderWithdrawalsFor(kind) {
 
   const pending = list.filter(w => w.status === 'pending');
   document.getElementById('withdrawals' + K + 'PendingCount').textContent = pending.length;
-  document.getElementById('withdrawals' + K + 'PendingAmount').textContent = money(pending.reduce((a, w) => a + Number(w.amount || 0), 0)) + ' AZN';
+  document.getElementById('withdrawals' + K + 'PendingAmount').textContent = money(pending.reduce((a, w) => a + withdrawalPayout(w), 0)) + ' AZN';
 
   const now = new Date();
   const approvedThisMonth = list.filter(w => {
@@ -5315,7 +5330,7 @@ function renderWithdrawalsFor(kind) {
     const d = ts.toDate();
     return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
   });
-  document.getElementById('withdrawals' + K + 'ApprovedAmount').textContent = money(approvedThisMonth.reduce((a, w) => a + Number(w.amount || 0), 0)) + ' AZN';
+  document.getElementById('withdrawals' + K + 'ApprovedAmount').textContent = money(approvedThisMonth.reduce((a, w) => a + withdrawalPayout(w), 0)) + ' AZN';
 }
 
 function renderWithdrawals() {
@@ -5337,19 +5352,21 @@ function updateWithdrawalsBadge() {
 async function approveWithdrawal(id) {
   const w = state.withdrawals.find(x => x.id === id);
   if (!w) return;
-  if (!confirm(`${money(w.amount)} AZN — ${withdrawalPartyName(w)} tərəfinə köçürüldüyünü təsdiqləyirsiniz? Bu əməliyyat geri qaytarıla bilməz.`)) return;
+  const commission = withdrawalCommission(w), payout = withdrawalPayout(w);
+  const feeNote = commission ? ` (balansdan ${money(w.amount)}, komissiya ${money(commission)})` : '';
+  if (!confirm(`${money(payout)} AZN${feeNote} — ${withdrawalPartyName(w)} tərəfinə köçürüldüyünü təsdiqləyirsiniz? Bu əməliyyat geri qaytarıla bilməz.`)) return;
   try {
     // DİQQƏT: walletBalance artıq sorğu göndərilən anda (courier tərəfində) azaldılıb
     // ("bloklanıb") - ona görə TƏSDİQLƏNƏNDƏ balansı BİR DAHA azaltmırıq (əks halda
     // məbləğ iki dəfə çıxılmış olardı). Təsdiq yalnız statusu və pul köçürməsinin
     // faktiki edildiyini qeyd edir.
-    await updateDoc(doc(db, 'withdrawals', id), { status: 'approved', processedAt: serverTimestamp() });
+    await updateDoc(doc(db, 'withdrawals', id), { status: 'approved', processedAt: serverTimestamp(), commission, payout });
     await addDoc(collection(db, 'transactions'), {
       party: `${withdrawalPartyName(w)} (${withdrawalTypeLabel(w).toLowerCase()})`,
-      amount: Number(w.amount || 0), status: 'Ödənilib', method: 'card', detail: w.card || '',
+      amount: payout, commission, status: 'Ödənilib', method: 'card', detail: w.card || '',
       dateLabel: new Date().toLocaleDateString('az-AZ'), createdAt: serverTimestamp()
     });
-    toast(`${money(w.amount)} AZN köçürüldü olaraq qeyd edildi`, 'success');
+    toast(`${money(payout)} AZN köçürüldü olaraq qeyd edildi`, 'success');
   } catch (err) {
     console.error(err);
     toast('Əməliyyat zamanı xəta baş verdi', 'error');
@@ -5382,6 +5399,12 @@ async function rejectWithdrawal(id) {
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const id = btn.dataset.id;
+  if (btn.dataset.action === 'copy-withdrawal-card' && window.__isOwner) {
+    const w = state.withdrawals.find(x => x.id === id);
+    if (w && w.card) copyText(String(w.card).replace(/[\s-]+/g, ''))
+      .then(() => toast('Kart nömrəsi kopyalandı', 'success'))
+      .catch(() => toast('Kopyalamaq alınmadı', 'error'));
+  }
   if (btn.dataset.action === 'approve-withdrawal') approveWithdrawal(id);
   if (btn.dataset.action === 'reject-withdrawal') rejectWithdrawal(id);
 }));
@@ -8012,7 +8035,7 @@ function reportDetailSections() {
   const inR = (ts) => { const d = tsToDate(ts); return d && d >= s && d < e; };
   const wd = (kind) => state.withdrawals.filter(w => (kind === 'courier') === isCourierWithdrawal(w) && inR(w.createdAt));
   const wRows = ['courier', 'restaurant'].map(k => {
-    const l = wd(k); const by = (st) => sum(l.filter(w => w.status === st), w => Number(w.amount || 0));
+    const l = wd(k); const by = (st) => sum(l.filter(w => w.status === st), w => withdrawalPayout(w));
     return [k === 'courier' ? 'Kuryer' : 'Restoran', l.length, A(by('pending')), A(by('approved')), A(by('rejected'))];
   });
   secs.push({ title: '🏦 Pul çıxarma sorğuları', kind: 'table', head: ['Tərəf', 'Sorğu sayı', 'Gözləyən', 'Ödənilən', 'Rədd edilən'], rows: wRows });
@@ -8387,7 +8410,7 @@ function buildNotifications() {
   });
   state.withdrawals.filter(w => w.status === 'pending').forEach(w => {
     const isC = isCourierWithdrawal(w);
-    n.push({ sev: 'warn', icon: '💸', title: `${isC ? 'Kuryer' : 'Restoran'} pul çıxarma sorğusu`, sub: `${withdrawalPartyName(w)} · ${money(w.amount)} AZN`,
+    n.push({ sev: 'warn', icon: '💸', title: `${isC ? 'Kuryer' : 'Restoran'} pul çıxarma sorğusu`, sub: `${withdrawalPartyName(w)} · ${money(withdrawalPayout(w))} AZN`,
       go: () => goPage(isC ? 'withdrawalsCourier' : 'withdrawalsRestaurant') });
   });
   state.couriers.filter(c => c.isVerified === false && c.isBlocked !== true).forEach(c => {
@@ -8624,7 +8647,7 @@ function renderOwner(full) {
   const commMonth = delMonth.reduce((s, o) => s + (parseFloat(o.totalAmount || o.price) || 0) * commRate(o) / 100, 0);
   const feeMonth = delMonth.reduce((s, o) => s + (parseFloat(o.deliveryFee) || 0), 0);
   const pendW = state.withdrawals.filter((w) => w.status === 'pending');
-  const pendAmt = pendW.reduce((s, w) => s + (parseFloat(w.amount) || 0), 0);
+  const pendAmt = pendW.reduce((s, w) => s + (withdrawalPayout(w) || 0), 0);
   const onC = state.couriers.filter((c) => c.status === 'online').length;
   const busyC = state.couriers.filter((c) => c.status === 'online' && !isIdleCourier(c)).length;
   const openR = state.restaurants.filter((r) => r.active).length;

@@ -4,7 +4,7 @@
    Bu fayl index.html ilə EYNİ qovluqda olmalıdır. */
 
 const CACHE_PREFIX = 'go-route-admin-';
-const CACHE = CACHE_PREFIX + 'v1';
+const CACHE = CACHE_PREFIX + 'v2';
 const PRECACHE = [
   './',
   './index.html',
