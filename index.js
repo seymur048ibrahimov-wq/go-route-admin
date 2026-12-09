@@ -45,6 +45,7 @@ async function collectTokens(coll, filterFn) {
 /* 500-lük partiyalarla göndərir, etibarsız tokenləri bazadan silir. */
 async function sendToTokens(list, { title, body, link, tag, icon }) {
   let success = 0, failure = 0;
+  const errors = {};
   for (let i = 0; i < list.length; i += 500) {
     const chunk = list.slice(i, i + 500);
     const res = await getMessaging().sendEachForMulticast({
@@ -68,13 +69,14 @@ async function sendToTokens(list, { title, body, link, tag, icon }) {
     const cleanups = [];
     res.responses.forEach((r, idx) => {
       const code = r.error && r.error.code;
+      if (code) errors[code] = (errors[code] || 0) + 1;
       if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
         cleanups.push(chunk[idx].ref.update({ fcmToken: FieldValue.delete() }).catch(() => null));
       }
     });
     await Promise.all(cleanups);
   }
-  return { success, failure };
+  return { success, failure, errors };
 }
 
 /* 1) Admin kampaniyası → push */
@@ -92,17 +94,18 @@ exports.sendPushQueue = onDocumentCreated("pushQueue/{id}", async (event) => {
     const tokens = await collectTokens(coll);
     const r = tokens.length
       ? await sendToTokens(tokens, { title: job.title || "Go Route", body: job.body || "", link: APP_LINK[audience], icon: APP_ICON[audience], tag: "camp-" + (job.campaignId || event.params.id) })
-      : { success: 0, failure: 0 };
-    const status = r.success === 0 ? "failed" : (r.failure > 0 ? "partial" : "sent");
-    await snap.ref.update({ status, successCount: r.success, failureCount: r.failure, tokenCount: tokens.length, processedAt: FieldValue.serverTimestamp() });
+      : { success: 0, failure: 0, errors: {} };
+    const status = tokens.length === 0 ? "no_tokens" : (r.success === 0 ? "failed" : (r.failure > 0 ? "partial" : "sent"));
+    const errText = Object.keys(r.errors || {}).map((k) => k.replace("messaging/", "") + "×" + r.errors[k]).join(", ");
+    await snap.ref.update({ status, successCount: r.success, failureCount: r.failure, tokenCount: tokens.length, errors: errText, processedAt: FieldValue.serverTimestamp() });
     if (job.campaignId) {
-      await db.collection("campaigns").doc(job.campaignId).set({ pushStatus: status }, { merge: true });
+      await db.collection("campaigns").doc(job.campaignId).set({ pushStatus: status, pushSuccess: r.success, pushFailed: r.failure, pushTokenCount: tokens.length, pushError: errText || null }, { merge: true });
     }
     logger.info("pushQueue", event.params.id, audience, r);
   } catch (e) {
     logger.error("pushQueue xətası", e);
     await snap.ref.update({ status: "failed", error: String(e && e.message || e) });
-    if (job.campaignId) await db.collection("campaigns").doc(job.campaignId).set({ pushStatus: "failed" }, { merge: true });
+    if (job.campaignId) await db.collection("campaigns").doc(job.campaignId).set({ pushStatus: "failed", pushError: String(e && (e.code || e.message) || e).slice(0, 120) }, { merge: true });
   }
 });
 

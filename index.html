@@ -5420,10 +5420,15 @@ function pushStatusBadge(c) {
     pending: ['warning', 'Push növbədə'],
     sent: ['success', 'Push göndərildi'],
     partial: ['warning', 'Push qismən göndərildi'],
+    no_tokens: ['danger', 'Push göndərilmədi — cihaz tokeni yoxdur'],
     failed: ['danger', 'Push uğursuz oldu']
   };
   const [cls, label] = map[c.pushStatus] || map.pending;
-  return `<span class="badge ${cls}" style="margin-top:6px;display:inline-block;">${label}</span>`;
+  const hasCnt = c.pushStatus && c.pushStatus !== 'pending' && c.pushTokenCount != null;
+  const cnt = hasCnt ? ` <small style="opacity:.85;">(${c.pushSuccess || 0} çatdı / ${c.pushTokenCount} cihaz${c.pushError ? ' · ' + esc(c.pushError) : ''})</small>` : '';
+  const hint = c.pushStatus === 'no_tokens'
+    ? '<div style="font-size:12px;opacity:.75;margin-top:4px;">İstifadəçilər tətbiqi yenidən açdıqca token yazılır. Bir az sonra "📨 Pushu yenidən göndər" basın.</div>' : '';
+  return `<span class="badge ${cls}" style="margin-top:6px;display:inline-block;">${label}${cnt}</span>${hint}`;
 }
 
 function todayStr() { return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
@@ -5452,6 +5457,7 @@ function renderCampaignList(listId, emptyId, audience) {
       <div><h4 style="font-weight:600;">${esc(c.name)} <span class="badge ${st.cls}">${st.label}</span></h4><p>${esc(c.description)}<br><small>${formatDateStr(c.startDate)} — ${formatDateStr(c.endDate)}</small></p>${pushStatusBadge(c)}</div>
       <div style="display:flex;flex-direction:column;gap:6px;">
         ${btn}
+        ${c.pushEnabled && c.pushStatus && c.pushStatus !== 'pending' && c.pushStatus !== 'sent' ? `<button class="btn-primary" data-action="resend-push" data-id="${c.id}">📨 Pushu yenidən göndər</button>` : ''}
         <button class="btn-ghost-danger" data-action="delete-campaign" data-id="${c.id}">Sil</button>
       </div>
     </div>`;
@@ -5583,6 +5589,22 @@ document.getElementById('campaignListRestaurant').addEventListener('click', (e) 
   if (btn) deleteCampaign(btn.dataset.id);
 });
 
+async function resendCampaignPush(id, btn) {
+  const c = state.campaigns.find(x => x.id === id);
+  if (!c) return;
+  if (btn) btn.disabled = true;
+  try {
+    const title = `📢 ${c.name}`;
+    const body = `${c.description} (${formatDateStr(c.startDate)} — ${formatDateStr(c.endDate)})`;
+    await updateDoc(doc(db, 'campaigns', id), { pushStatus: 'pending', pushError: null });
+    await addDoc(collection(db, 'pushQueue'), { title, body, audience: c.audience, campaignId: id, status: 'pending', retry: true, createdAt: serverTimestamp() });
+    toast('Push yenidən növbəyə əlavə olundu', 'success');
+  } catch (err) {
+    console.error(err);
+    toast('Push yenidən göndərilə bilmədi: ' + (err.code || err.message), 'error');
+  } finally { if (btn) btn.disabled = false; }
+}
+
 async function toggleCampaignActive(id) {
   const c = state.campaigns.find(x => x.id === id);
   if (!c) return;
@@ -5604,6 +5626,8 @@ async function toggleCampaignActive(id) {
   document.getElementById(lid).addEventListener('click', function (e) {
     const b = e.target.closest('[data-action="toggle-campaign"]');
     if (b) toggleCampaignActive(b.dataset.id);
+    const r = e.target.closest('[data-action="resend-push"]');
+    if (r) resendCampaignPush(r.dataset.id, r);
   });
 });
 
