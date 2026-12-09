@@ -5423,10 +5423,13 @@ function pushStatusBadge(c) {
     no_tokens: ['danger', 'Push göndərilmədi — cihaz tokeni yoxdur'],
     failed: ['danger', 'Push uğursuz oldu']
   };
-  const [cls, label] = map[c.pushStatus] || map.pending;
+  const stuck = (!c.pushStatus || c.pushStatus === 'pending') && c.createdAtMs && (Date.now() - c.createdAtMs) > 120000;
+  const [cls, label] = stuck ? ['danger', 'Push 2 dəqiqədən çoxdur növbədə ilişib'] : (map[c.pushStatus] || map.pending);
   const hasCnt = c.pushStatus && c.pushStatus !== 'pending' && c.pushTokenCount != null;
   const cnt = hasCnt ? ` <small style="opacity:.85;">(${c.pushSuccess || 0} çatdı / ${c.pushTokenCount} cihaz${c.pushError ? ' · ' + esc(c.pushError) : ''})</small>` : '';
-  const hint = c.pushStatus === 'no_tokens'
+  const hint = stuck
+    ? '<div style="font-size:12px;opacity:.75;margin-top:4px;">Push serveri (Cloud Function sendPushQueue) deploy olunmayıb və ya işləmir. Bildiriş və kampaniya istifadəçiyə yenə də çatır; push üçün Firebase Functions-u deploy edin.</div>'
+    : c.pushStatus === 'no_tokens'
     ? '<div style="font-size:12px;opacity:.75;margin-top:4px;">İstifadəçilər tətbiqi yenidən açdıqca token yazılır. Bir az sonra "📨 Pushu yenidən göndər" basın.</div>' : '';
   return `<span class="badge ${cls}" style="margin-top:6px;display:inline-block;">${label}${cnt}</span>${hint}`;
 }
@@ -5457,7 +5460,7 @@ function renderCampaignList(listId, emptyId, audience) {
       <div><h4 style="font-weight:600;">${esc(c.name)} <span class="badge ${st.cls}">${st.label}</span></h4><p>${esc(c.description)}<br><small>${formatDateStr(c.startDate)} — ${formatDateStr(c.endDate)}</small></p>${pushStatusBadge(c)}</div>
       <div style="display:flex;flex-direction:column;gap:6px;">
         ${btn}
-        ${c.pushEnabled && c.pushStatus && c.pushStatus !== 'pending' && c.pushStatus !== 'sent' ? `<button class="btn-primary" data-action="resend-push" data-id="${c.id}">📨 Pushu yenidən göndər</button>` : ''}
+        ${c.pushEnabled && c.pushStatus !== 'sent' && (c.pushStatus !== 'pending' || (c.createdAtMs && Date.now() - c.createdAtMs > 120000)) ? `<button class="btn-primary" data-action="resend-push" data-id="${c.id}">📨 Pushu yenidən göndər</button>` : ''}
         <button class="btn-ghost-danger" data-action="delete-campaign" data-id="${c.id}">Sil</button>
       </div>
     </div>`;
@@ -5492,25 +5495,43 @@ async function createCampaign(audience, fields, btn, originalText, sendPush) {
     const now = Date.now();
     const title = `📢 ${name}`;
     const body = `${description} (${formatDateStr(startDate)} — ${formatDateStr(endDate)})`;
+    // 1) Kampaniyanın özü (istifadəçi tətbiqindəki "Kampaniyalar" bölməsi bunu oxuyur)
     const ref = await addDoc(collection(db, 'campaigns'), {
       name, description, audience, startDate, endDate, pushEnabled: !!sendPush, active: false, auto,
       pushStatus: sendPush ? 'pending' : null,
       createdAtMs: now, createdAt: serverTimestamp()
     });
-    await addDoc(collection(db, 'notifications'), {
-      title, body, audience, campaignId: ref.id, createdAt: now
-    });
-    if (sendPush) {
-      await addDoc(collection(db, 'pushQueue'), {
-        title, body, audience, campaignId: ref.id, status: 'pending', createdAt: serverTimestamp()
-      });
-    }
     const audienceLabel = audience === 'customer' ? 'istifadəçilərə' : (audience === 'courier' ? 'kuryerlərə' : 'restoranlara');
+
+    // 2) Tətbiq daxili bildiriş (zəng işarəsi) — ayrıca yazılır ki, push xətası bunu pozmasın
+    try {
+      await addDoc(collection(db, 'notifications'), {
+        title, body, audience, campaignId: ref.id, createdAt: now
+      });
+    } catch (err) {
+      console.error('notifications yazılmadı', err);
+      toast(`Kampaniya yaradıldı, amma bildiriş yazılmadı (${err.code || err.message}). Firestore qaydalarını yoxlayın.`, 'error');
+      return true;
+    }
+
+    // 3) Real mobil push (FCM) — uğursuz olsa kampaniya və bildiriş yenə də qalır
+    if (sendPush) {
+      try {
+        await addDoc(collection(db, 'pushQueue'), {
+          title, body, audience, campaignId: ref.id, status: 'pending', createdAt: serverTimestamp()
+        });
+      } catch (err) {
+        console.error('pushQueue yazılmadı', err);
+        try { await updateDoc(doc(db, 'campaigns', ref.id), { pushStatus: 'failed', pushError: String(err.code || err.message).slice(0, 120) }); } catch (e2) {}
+        toast(`Bildiriş göndərildi, amma push növbəyə düşmədi (${err.code || err.message}). Kampaniyada "📨 Pushu yenidən göndər" düyməsi var.`, 'error');
+        return true;
+      }
+    }
     toast(`Kampaniya göndərildi — bütün ${audienceLabel} bildiriş getdi${sendPush ? ' (push növbəyə əlavə olundu)' : ''}`, 'success');
     return true;
   } catch (err) {
     console.error(err);
-    toast('Kampaniya göndərilərkən xəta baş verdi', 'error');
+    toast('Kampaniya göndərilərkən xəta baş verdi: ' + (err.code || err.message || 'naməlum'), 'error');
     return false;
   } finally {
     setLoading(btn, false, originalText);
