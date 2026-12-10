@@ -7708,7 +7708,7 @@ async function createMenus(btn, sets, perSet, offset, label, question) {
           const pic = pool.find((x) => !used.has(x.img)) || pool[n % pool.length];
           used.add(pic.img);
           const price = Math.round(parseFloat(p) * (1 + (n % 3) * 0.05) * 10) / 10;
-          const disc = (i + n) % 4 === 0 ? [10, 15, 20, 25, 30][(i + s) % 5] : 0;
+          const disc = (i * 7 + s * 3 + n) % 3 === 0 ? [5, 10, 15, 20, 25, 30, 40, 50][(i * 5 + s + n * 3) % 8] : 0;
           products.push({
             name: title, price, unit: 'ədəd', category: set.cat || (i >= rows.length - 8 ? 'İçkilər' : 'Restoranlar'),
             chain: name, ownerId: id, restaurantId: id, restaurantName: name,
