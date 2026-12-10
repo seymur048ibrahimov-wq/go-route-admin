@@ -6,7 +6,9 @@
 
 const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
 const { setGlobalOptions } = require("firebase-functions/v2");
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
+const { createHash } = require("crypto");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { getMessaging } = require("firebase-admin/messaging");
@@ -63,7 +65,7 @@ async function sendToTokens(list, { title, body, link, tag, icon }) {
           requireInteraction: true,
           vibrate: [400, 150, 400]
         },
-        headers: { Urgency: "high", TTL: "3600" },
+        headers: { Urgency: "high", TTL: "86400" },
         ...(link ? { fcmOptions: { link } } : {})
       }
     });
@@ -107,7 +109,10 @@ exports.sendPushQueue = onDocumentCreated("pushQueue/{id}", async (event) => {
     return;
   }
   try {
-    const tokens = await collectTokens(coll);
+    let tokens = await collectTokens(coll);
+    /* Müştəri kampaniyası hesabı olmayan cihazlara da gedir */
+    if (audience === "customer") tokens = tokens.concat(await collectTokens("pushTokens"));
+    tokens = [...new Map(tokens.map((t) => [t.token, t])).values()];
     const r = tokens.length
       ? await sendToTokens(tokens, { title: job.title || "Go Route", body: job.body || "", link: APP_LINK[audience], icon: APP_ICON[audience], tag: "camp-" + (job.campaignId || event.params.id) })
       : { success: 0, failure: 0, errors: {} };
@@ -201,4 +206,43 @@ exports.notifyAdminsWithdrawal = onDocumentCreated("withdrawals/{id}", async (ev
   const isC = w.type === "courier" || !!w.courierId;
   const amt = (parseFloat(w.amount) || 0).toFixed(2);
   await notifyAdmins("pushWithdrawals", { title: "💸 " + (isC ? "Kuryer" : "Restoran") + " pul çıxarma sorğusu", body: (w.courierName || w.restaurantName || w.name || "") + " · " + amt + " AZN", tag: "adm-wd-" + event.params.id });
+});
+
+/* 6) MÜŞTƏRİYƏ push: sifarişin statusu dəyişəndə (tətbiq bağlı olsa belə) */
+exports.notifyCustomerOrderStatus = onDocumentWritten("orders/{id}", async (event) => {
+  const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  if (!before || !after || !after.userId) return;
+
+  let msg = null;
+  if (after.status !== before.status) {
+    const texts = {
+      courier_accepted: ["🛵 Kuryer tapıldı", "Kuryer sifarişinizi qəbul etdi."],
+      collected: ["🛍️ Sifarişiniz yoldadır", "Kuryer sifarişi götürdü və sizə gəlir."],
+      delivered: ["🏁 Sifariş çatdırıldı", "Nuş olsun!"],
+      cancelled: ["❌ Sifariş ləğv edildi", after.cancelReason || "Sifarişiniz ləğv edildi."]
+    };
+    /* müştəri özü ləğv edəndə cancelReason yazılmır: ona bildiriş getmir */
+    if (after.status !== "cancelled" || after.cancelReason) msg = texts[after.status] || null;
+  } else if (after.status === "preparing" && after.restaurantAccepted === true && before.restaurantAccepted !== true) {
+    msg = ["👨‍🍳 Sifariş qəbul edildi", (after.restaurantName || "Restoran") + " sifarişinizi hazırlayır."];
+  }
+  if (!msg) return;
+
+  const u = await db.collection("users").doc(String(after.userId)).get();
+  const token = u.exists ? u.data().fcmToken : null;
+  if (!token) return;
+  const r = await sendToTokens([{ token, ref: u.ref, field: "fcmToken" }], {
+    title: msg[0], body: msg[1], link: APP_LINK.customer, icon: APP_ICON.customer, tag: "status-" + event.params.id
+  });
+  logger.info("müştəriyə status push", event.params.id, after.status, r.success);
+});
+
+/* 7) Cihaz qeydiyyatı: giriş etməmiş istifadəçi də bildiriş alsın */
+exports.registerPush = onCall(async (req) => {
+  const token = req.data && req.data.token;
+  if (typeof token !== "string" || token.length < 20 || token.length > 4096) throw new HttpsError("invalid-argument", "token");
+  const id = createHash("sha256").update(token).digest("hex");
+  await db.collection("pushTokens").doc(id).set({ fcmToken: token, updatedAt: FieldValue.serverTimestamp() });
+  return { ok: true };
 });
