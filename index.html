@@ -2012,6 +2012,38 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 @media(max-width:1100px){.lo-board{grid-template-columns:repeat(2,minmax(240px,1fr));}}
 @media(max-width:640px){.lo-board{grid-template-columns:1fr;}.so-day{grid-template-columns:1fr 1fr;}}
 </style>
+<script>
+/* Girişdən sonra bildiriş icazəsi pəncərəsi. İcazə pəncərəsini brauzer yalnız toxunuşla açır. */
+window.__pushGate = function (enable) {
+  if (!("Notification" in window)) return;
+  if (Notification.permission === "granted") { enable(false); return; }
+  if (document.getElementById("pushGate") || !document.body) return;
+  var box = document.createElement("div");
+  box.id = "pushGate";
+  box.style.cssText = "position:fixed;inset:0;z-index:2147483647;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:20px;";
+  box.innerHTML = '<div style="background:#fff;color:#111;border-radius:20px;padding:24px;max-width:340px;width:100%;text-align:center;font-family:system-ui,sans-serif;">'
+    + '<div style="font-size:44px;">🔔</div>'
+    + '<div style="font-size:19px;font-weight:700;margin:8px 0;">Bildirişləri aktiv edin</div>'
+    + '<div id="pushGateText" style="font-size:14px;line-height:1.45;margin-bottom:16px;">Yeni sifariş, qəza və pul çıxarma sorğuları barədə dərhal xəbər tutun.</div>'
+    + '<button id="pushGateOn" style="width:100%;padding:14px;border:0;border-radius:12px;background:#111;color:#fff;font-size:16px;font-weight:700;">Aktiv et</button>'
+    + '<button id="pushGateLater" style="width:100%;padding:10px;margin-top:6px;border:0;background:none;color:#777;font-size:14px;">Sonra</button></div>';
+  document.body.appendChild(box);
+  var text = box.querySelector("#pushGateText"), on = box.querySelector("#pushGateOn");
+  function blocked() {
+    text.textContent = "Bildiriş icazəsi bağlıdır. Telefonda Ayarlar → Tətbiqlər → Go Route Admin (alınmasa Chrome) → Bildirişlər bölməsindən açın, sonra «Yoxla» basın.";
+    on.textContent = "Yoxla";
+  }
+  if (Notification.permission === "denied") blocked();
+  box.querySelector("#pushGateLater").onclick = function () { box.remove(); };
+  on.onclick = function () {
+    Promise.resolve(Notification.permission === "default" ? Notification.requestPermission() : Notification.permission)
+      .then(function () {
+        if (Notification.permission === "granted") { box.remove(); enable(true); }
+        else if (Notification.permission === "denied") blocked();
+      });
+  };
+};
+</script>
 </head>
 <body>
 
@@ -6181,7 +6213,7 @@ onAuthStateChanged(auth, async (user) => {
     startPresence(user);
     if (window.__isOwner) bindOwnerLogs();
     paintAppBox();
-    if ('Notification' in window && Notification.permission === 'granted') setTimeout(() => window.initAdminPush(false), 1500);
+    setTimeout(() => window.__pushGate((tapped) => window.initAdminPush(tapped)), 1500);
     try {
       const want = new URLSearchParams(location.search).get('page');
       if (want && document.getElementById(want) && pageAllowedForRole(want, currentUserRole)) setTimeout(() => goPage(want), 300);
