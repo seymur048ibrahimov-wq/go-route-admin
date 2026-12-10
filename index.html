@@ -8628,7 +8628,10 @@ window.initAdminPush = async function (interactive) {
     say('🔔 Bildirişlər aktivdir — yeni sifariş və problemlər telefonunuza gələcək', 'success');
     if (!__msgBound) {
       __msgBound = true;
-      onMessage(messaging, (p) => { __chime(); toast('🔔 ' + ((p.notification && p.notification.title) || 'Yeni bildiriş') + (p.notification && p.notification.body ? ' — ' + p.notification.body : '')); });
+      navigator.serviceWorker.addEventListener('message', (e) => {
+        if (!e.data || e.data.type !== 'goroute-push') return;
+        __chime(); toast('🔔 ' + (e.data.title || 'Yeni bildiriş') + (e.data.body ? ' — ' + e.data.body : ''));
+      });
     }
     paintAppBox();
   } catch (e) {

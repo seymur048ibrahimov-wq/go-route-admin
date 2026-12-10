@@ -4,7 +4,7 @@
    Bu fayl index.html ilə EYNİ qovluqda olmalıdır. */
 
 const CACHE_PREFIX = 'go-route-admin-';
-const CACHE = CACHE_PREFIX + 'v2';
+const CACHE = CACHE_PREFIX + 'v3';
 const PRECACHE = [
   './',
   './index.html',
@@ -68,42 +68,31 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-/* ---------- FIREBASE PUSH (FCM) ---------- */
-// importScripts xəta versə belə (zəif internet), SW-nin offline hissəsi işləməyə davam edir.
-try {
-  importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js');
-  importScripts('https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-compat.js');
-
-  firebase.initializeApp({
-    apiKey: "AIzaSyBQIDfObXpxNa1hVAYDmigSi9u49y_BJQc",
-    authDomain: "bkaugo.firebaseapp.com",
-    projectId: "bkaugo",
-    storageBucket: "bkaugo.firebasestorage.app",
-    messagingSenderId: "568740538737",
-    appId: "1:568740538737:web:1b4659a849f82714a1aed0"
-  });
-
-  const messaging = firebase.messaging();
-
-  // Mesajda "notification" hissəsi varsa, Firebase onu özü göstərir (ikiqat bildiriş olmasın deyə burada göstərmirik).
-  // Yalnız "data" mesajlarını özümüz göstəririk.
-  messaging.onBackgroundMessage((payload) => {
-    if (payload && payload.notification) return;
-    const d = (payload && payload.data) || {};
-    self.registration.showNotification(d.title || '🔔 Go Route Admin', {
-      body: d.body || 'Yeni hadisə var — baxmaq üçün toxunun.',
-      icon: './icon-192.png',
-      badge: './icon-96.png',
-      tag: d.orderId || 'goroute-order',
-      renotify: true,
-      requireInteraction: true,
-      vibrate: [400, 150, 400, 150, 400],
-      data: { url: d.url || './' }
-    });
-  });
-} catch (e) {
-  console.warn('Firebase Messaging SW-də yüklənmədi:', e);
-}
+/* ---------- PUSH (FCM) ---------- */
+// Bildirişi özümüz göstəririk. Firebase SDK-sı eyni ünvanda (github.io) istənilən səhifə, məsələn
+// admin panel, ekranda açıq olanda bildirişi göstərmirdi.
+self.addEventListener('push', (event) => {
+  let p = {};
+  try { p = event.data.json() || {}; } catch (e) {}
+  const n = p.notification || {};
+  const d = p.data || {};
+  const title = n.title || d.title || '🔔 Go Route Admin';
+  const options = {
+    body: n.body || d.body || 'Yeni hadisə var — baxmaq üçün toxunun.',
+    icon: n.icon || './icon-192.png',
+    badge: './icon-96.png',
+    tag: n.tag || d.orderId || 'goroute-order',
+    renotify: true,
+    requireInteraction: true,
+    vibrate: [400, 150, 400, 150, 400],
+    data: { url: (p.fcmOptions && p.fcmOptions.link) || d.url || './' }
+  };
+  event.waitUntil(Promise.all([
+    self.registration.showNotification(title, options),
+    self.clients.matchAll({ type: 'window' }).then((list) =>
+      list.forEach((c) => c.postMessage({ type: 'goroute-push', title, body: options.body })))
+  ]));
+});
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
