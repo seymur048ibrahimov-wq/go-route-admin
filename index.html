@@ -2434,6 +2434,7 @@ window.__pushGate = function (enable) {
           <button class="btn-secondary" id="openNotifyRestaurantModalBtn">🔔 Restorana bildiriş göndər</button>
           <button class="btn-primary" id="openNewRestaurantModalBtn">+ Yeni restoran</button>
           <button class="btn-secondary" id="seedMenusBtn">🍽️ Hazır menyular yarat</button>
+          <button class="btn-secondary" id="seedShopsBtn">🛒 Hazır mağazalar yarat</button>
           <button class="btn-secondary" id="unseedMenusBtn">🗑️ Hazır menyuları sil</button>
         </div>
       </div>
@@ -7651,6 +7652,19 @@ const MENU_SETS = [
   { key: 'asia', names: ['Əjdaha Mətbəxi', 'Vok Ustası', 'Bambuk Evi', 'Ədviyyat Yolu', 'Asiya Küncü', 'Qırmızı Fənər'], items: "Vok toyuq əriştə|9|chicken chow mein;Vok mal əti|11|beef noodles;Qızardılmış düyü|7|fried rice;Yumurtalı düyü|6|egg fried rice;Turş-şirin toyuq|9|sweet and sour chicken;Kung Pao|10|kung pao chicken;Pekin ördəyi|18|Peking duck;Dim sum|8|dim sum;Bao|5|baozi;Spring roll|5|spring rolls;Vonton şorbası|5|wonton soup;Tom Yam|9|tom yum;Pad Thai|10|pad thai;Yaşıl karri|10|green curry;Qırmızı karri|10|red curry;Butter chicken|11|butter chicken;Tikka masala|11|chicken tikka masala;Biryani|9|biryani;Naan|2|naan bread;Samosa|4|samosa;Pho|9|pho;Banh mi|6|banh mi;Bibimbap|10|bibimbap;Kimçi|3|kimchi;Tteokbokki|7|tteokbokki;Korean toyuq|10|Korean fried chicken;Satay|7|satay;Nasi Goreng|9|nasi goreng;Mapo Tofu|8|mapo tofu;Brokkolili mal əti|11|beef with broccoli;Krevet vok|12|stir fried shrimp;Tərəvəz vok|7|vegetable stir fry;Manqo düyü|6|mango sticky rice;Qızardılmış banan|4|fried banana" },
 ];
 
+const SHOP_SETS = [
+  { key: 'market', cat: 'Market', names: ['Təzə Market', 'Məhəllə Marketi'], items: "Çörək|0.8|bread loaf;Süd 1 L|2|milk bottle;Qatıq|1.6|yogurt;Kefir|1.8|kefir;Xama|2.2|sour cream;Kərə yağı|4.5|butter;Ağ pendir|7|feta cheese;Qaşar pendiri|9|cheese wheel;Yumurta 10 əd|2.8|eggs carton;Düyü 1 kq|3.5|rice grains;Qarabaşaq 1 kq|3|buckwheat;Makaron|1.5|dry pasta;Un 1 kq|1.5|wheat flour;Şəkər 1 kq|1.8|white sugar;Duz|0.6|table salt;Günəbaxan yağı|4|sunflower oil bottle;Zeytun yağı|14|olive oil bottle;Tomat pastası|2.5|tomato paste;Bal|12|honey jar;Çay 250 q|5|loose leaf tea;Qəhvə|9|coffee beans;Şokolad|2.5|chocolate bar;Peçenye|2|biscuits;Kartof 1 kq|1.2|potatoes;Soğan 1 kq|1|onions;Pomidor 1 kq|3|tomatoes;Xiyar 1 kq|2.5|cucumbers;Alma 1 kq|2.5|apples;Banan 1 kq|3.2|bananas;Portağal 1 kq|3.5|oranges;Limon 1 kq|4|lemons;Üzüm 1 kq|4|grapes;Nar 1 kq|3.5|pomegranate;Kök 1 kq|1.2|carrots;Toyuq filesi 1 kq|10|chicken breast raw;Mal əti 1 kq|18|raw beef;Kolbasa|8|sausage salami" },
+  { key: 'drinks', cat: 'İçkilər', names: ['İçki Dünyası', 'Sərin Bulaq'], items: "Coca-Cola 0.5 L|1.3|Coca-Cola bottle;Coca-Cola 1.5 L|2.5|Coca-Cola large bottle;Pepsi|1.3|Pepsi bottle;Fanta|1.3|Fanta bottle;Sprite|1.3|Sprite bottle;7Up|1.3|7 Up bottle;Mirinda|1.3|Mirinda bottle;Tonik|1.8|tonic water;Soda|1|soda water;Mineral su|0.8|mineral water bottle;Su 1.5 L|0.9|water bottle;Su 5 L|2|water jug;Qazlı su|0.9|sparkling water;Alma şirəsi|2.5|apple juice;Portağal şirəsi|3|orange juice;Nar şirəsi|4|pomegranate juice;Şaftalı şirəsi|2.5|peach juice;Albalı şirəsi|2.5|cherry juice;Pomidor şirəsi|2|tomato juice;Multivitamin şirəsi|2.8|fruit juice carton;Limonad|2|lemonade bottle;Kompot|3|compote jar;Ayran|1|ayran;Ice Tea|1.8|iced tea bottle;Soyuq qəhvə|3.5|iced coffee can;Energetik içki|2.8|energy drink can;İzotonik|2.5|sports drink bottle;Kvas|1.8|kvass;Kokos suyu|4|coconut water;Südlü kokteyl|2.5|milkshake bottle" },
+  { key: 'alcohol', cat: 'Alkoqol', names: ['Üzüm Evi', 'Seçmə İçkilər'], items: "Qırmızı quru şərab|12|red wine bottle;Qırmızı yarımşirin şərab|11|wine bottle red;Ağ quru şərab|12|white wine bottle;Ağ yarımşirin şərab|11|white wine glass bottle;Rose şərab|13|rose wine bottle;Köpüklü şərab|15|sparkling wine bottle;Şampan|45|champagne bottle;Prosecco|22|prosecco bottle;Nar şərabı|14|pomegranate wine;Açıq pivə|2.5|lager beer bottle;Tünd pivə|3|dark beer bottle;Buğda pivəsi|3.5|wheat beer;Qutu pivə|2.2|beer can;Alkoqolsuz pivə|2.5|non-alcoholic beer;Sidr|4|cider bottle;Araq 0.5 L|10|vodka bottle;Araq 0.7 L|15|vodka;Viski|45|whisky bottle;Burbon|50|bourbon bottle;Konyak|30|cognac bottle;Brendi|22|brandy bottle;Cin|35|gin bottle;Rom|35|rum bottle;Tekila|40|tequila bottle;Likör|28|liqueur bottle;Vermut|18|vermouth bottle;Absent|40|absinthe bottle;Sake|25|sake bottle;Portveyn|18|port wine bottle;Aperitiv|30|aperitif bottle" },
+  { key: 'pharmacy', cat: 'Aptek', names: ['Sağlam Aptek', 'Yaxın Aptek'], items: "Yapışqan plastır|2|adhesive bandage;Steril bint|1.5|gauze bandage;Elastik bint|4|elastic bandage;Tibbi pambıq|2|cotton wool;Pambıq çubuqlar|1.5|cotton swabs;Pambıq disklər|2|cotton pads;Tibbi maska|3|surgical mask;Respirator|2.5|FFP2 respirator;Tibbi əlcək|5|medical gloves;Antiseptik gel|3.5|hand sanitizer;Termometr|8|digital thermometer;İnfraqırmızı termometr|35|infrared thermometer;Tonometr|55|blood pressure monitor;Pulsoksimetr|30|pulse oximeter;İstilik kisəsi|9|hot water bottle;Buz torbası|7|ice pack;İlk yardım çantası|20|first aid kit;Nebulayzer|60|nebulizer;Tərəzi|30|bathroom scale;Diş fırçası|2.5|toothbrush;Diş pastası|3.5|toothpaste tube;Diş sapı|3|dental floss;Ağız yaxalayıcı|6|mouthwash bottle;Maye sabun|3|liquid soap;Günəş kremi|14|sunscreen;Dodaq balzamı|3|lip balm;Nəm salfetlər|2|wet wipes;Burun dəsmalı|1|tissues pack;Tibbi qayçı|5|bandage scissors;Dərman qutusu|4|pill organizer" },
+  { key: 'flowers', cat: 'Gül', names: ['Gül Bağı', 'Çiçək Evi'], items: "Qırmızı qızılgül buketi|35|red roses bouquet;Ağ qızılgül buketi|35|white roses bouquet;Çəhrayı qızılgül buketi|35|pink roses bouquet;Sarı qızılgüllər|30|yellow roses;101 qızılgül|180|large rose bouquet;Lalə buketi|25|tulip bouquet;Zanbaq|28|lily bouquet;Orxideya dibçəkdə|40|orchid pot;Pion buketi|45|peony bouquet;Xrizantem|20|chrysanthemum bouquet;Gerbera|22|gerbera bouquet;Qərənfil|18|carnation bouquet;Hortenziya|30|hydrangea bouquet;Günəbaxan buketi|24|sunflower bouquet;Nərgiz|15|daffodil bouquet;Bənövşə|12|violet flowers pot;Lavanda|18|lavender bouquet;İris|22|iris flowers vase;Romaşka buketi|16|daisy bouquet;Qarışıq buket|30|mixed flower bouquet;Gəlin buketi|60|bridal bouquet;Güllər qutuda|55|flower box roses;Gül səbəti|65|flower basket;Anturium|35|anthurium plant;Spatifillum|22|peace lily pot;Fikus|30|ficus plant pot;Kaktus|8|cactus pot;Sukkulent|10|succulent pot;Bonsai|55|bonsai tree;Aloe vera|12|aloe vera pot" },
+  { key: 'gift', cat: 'Hədiyyə', names: ['Hədiyyə Küncü', 'Sürpriz Dükanı'], items: "Hədiyyə qutusu|10|gift box ribbon;Şokolad dəsti|18|chocolate box pralines;Ətirli şam|12|scented candle;Şam dəsti|20|candles set;Yumşaq ayı|22|teddy bear;Fincan|8|coffee mug;Çay dəsti|35|tea set porcelain;Foto çərçivə|9|picture frame;Fotoalbom|18|photo album;Bloknot|7|notebook journal;Premium qələm|15|fountain pen;Qol saatı|60|wristwatch;Divar saatı|28|wall clock;Pul kisəsi|25|leather wallet;Bijuteriya qutusu|22|jewelry box;Boyunbağı|30|necklace jewelry;Qolbaq|20|bracelet jewelry;Sırğa|15|earrings;Açarlıq|4|keychain;Çətir|16|umbrella;Termos|24|thermos flask;Qar kürəsi|14|snow globe;Musiqi qutusu|26|music box;Vaza|20|flower vase;Heykəlcik|15|figurine decoration;Pazl|12|jigsaw puzzle;Şahmat|30|chess set;Nərd|35|backgammon board;Hava şarları|6|balloons;Açıqca|2|greeting card" },
+  { key: 'zoo', cat: 'Zoo', names: ['Pəncə Zoo', 'Dost Heyvanlar'], items: "İt yemi quru|14|dry dog food;İt konservi|3|canned dog food;Pişik yemi quru|12|dry cat food;Pişik konservi|2|canned cat food;İt sümüyü|4|dog bone chew;İt çərəzi|5|dog biscuits;Pişik qumu|9|cat litter;Pişik tualeti|18|litter box;Yem qabı|6|pet food bowl;Su qabı|7|pet water fountain;İt xaltası|9|dog collar;İt qayışı|11|dog leash;Pişik xaltası|6|cat collar;Daşıma çantası|35|pet carrier;İt yatağı|30|dog bed;Pişik evi|45|cat tree;Dırmaq dirəyi|20|scratching post;Pişik oyuncağı|4|cat toy;İt oyuncağı|6|dog toy;İt topu|4|dog ball;Pet darağı|7|pet grooming brush;Pet şampunu|9|pet shampoo;Akvarium|55|aquarium tank;Balıq yemi|3|fish food flakes;Akvarium filtri|18|aquarium filter;Quş qəfəsi|35|bird cage;Quş yemi|3|bird seed;Hamster qəfəsi|28|hamster cage;Hamster təkəri|8|hamster wheel;Dovşan yemi|5|rabbit food pellets" },
+  { key: 'kids', cat: 'Uşaq', names: ['Balaca Dünya', 'Şən Uşaqlar'], items: "Uşaq bezi|18|diapers;Uşaq salfeti|3|baby wipes;Butulka|8|baby bottle;Əmzik|4|pacifier;Uşaq püresi|2|baby food jar;Süd sıyığı|6|baby porridge;Uşaq şampunu|6|baby shampoo;Uşaq pudrası|4|baby powder;Döşlük|3|baby bib;Uşaq arabası|220|baby stroller;Beşik|180|baby crib;Avtomobil oturacağı|150|child car seat;Yemək stulu|75|high chair;Konstruktor|30|toy building blocks;Taxta kublar|14|wooden toy blocks;Kukla|18|doll toy;Oyuncaq maşın|10|toy car;Oyuncaq qatar|32|wooden toy train;Yumşaq oyuncaq|16|plush toy;Rəngli karandaş|4|colored pencils;Plastilin|5|play dough;Akvarel boyası|6|watercolor paint set;Uşaq kitabı|7|children picture book;Top|9|children ball;Samokat|55|kick scooter;Uşaq velosipedi|120|children bicycle;Rubik kubu|6|Rubik cube;Pazl|8|children puzzle;Məktəb çantası|35|school backpack;Uşaq ayaqqabısı|28|baby shoes" },
+  { key: 'care', cat: 'Baxım', names: ['Gözəllik Evi', 'Parıltı Kosmetik'], items: "Şampun|7|shampoo bottle;Saç kondisioneri|7|hair conditioner bottle;Saç maskası|9|hair mask jar;Saç yağı|12|argan oil bottle;Duş geli|5|shower gel;Sabun|1.5|soap bar;Üz kremi|15|face cream jar;Əl kremi|5|hand cream;Bədən losyonu|9|body lotion;Üz yuyucu|10|facial cleanser;Misellar su|8|micellar water;Üz maskası|3|sheet face mask;Zərdab|22|face serum dropper;Pomada|9|lipstick;Tuş|12|mascara;Tonal krem|18|foundation makeup;Pudra|14|face powder compact;Kölgə palitrası|20|eyeshadow palette;Dırnaq boyası|4|nail polish;Ətir qadın|45|perfume bottle;Ətir kişi|45|cologne bottle;Dezodorant|5|deodorant;Üzqırxan|6|safety razor;Qırxım köpüyü|5|shaving foam;Saç darağı|6|hairbrush;Fen|35|hair dryer;Saç ütüsü|40|hair straightener;Güzgü|12|cosmetic mirror;Makiyaj fırçaları|16|makeup brushes;Hamam süngəri|3|bath sponge" },
+  { key: 'clothes', cat: 'Geyim', names: ['Dəbli Geyim', 'Gündəlik Stil'], items: "Ağ futbolka|12|white t-shirt;Qara futbolka|12|black t-shirt;Polo köynək|22|polo shirt;Klassik köynək|28|dress shirt;Hudi|35|hoodie;Sviter|32|sweater;Kardiqan|38|cardigan;Cins şalvar|40|blue jeans;Klassik şalvar|36|trousers;Şort|18|shorts;İdman şalvarı|25|sweatpants;Don|45|dress clothing;Ətək|28|skirt;Gödəkçə|80|jacket clothing;Dəri gödəkçə|130|leather jacket;Palto|140|coat clothing;Jilet|45|vest waistcoat;Pencək|90|blazer jacket;Corab dəsti|6|socks pair;Papaq|10|beanie hat;Kepka|9|baseball cap;Şərf|14|scarf;Əlcək|12|winter gloves;Qayış|15|leather belt;Qalstuk|11|necktie;Krossovka|70|sneakers;Klassik ayaqqabı|85|leather dress shoes;Botinka|95|leather boots;Sandal|35|sandals;Çanta|45|handbag" },
+];
+
 /* Hər axtarış üçün azad lisenziyalı şəkillər siyahısı (Wikimedia Commons) */
 async function commonsImages(q) {
   const url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch=' +
@@ -7671,24 +7685,23 @@ async function commonsImages(q) {
 }
 
 const menuRestaurantId = (set, n) => 'menu_' + set.key + '_' + n;
-const SEED_LABEL = '🍽️ Hazır menyular yarat';
 
-async function createMenus(btn) {
-  if (!confirm('48 restoran və təxminən 2000 məhsul yaradılsın? Müştəri tətbiqində görünəcək. 5-10 dəqiqə çəkir, səhifəni bağlamayın.')) return;
+async function createMenus(btn, sets, perSet, offset, label, question) {
+  if (!confirm(question)) return;
   btn.disabled = true;
   const cache = new Map(), used = new Set();
   let missing = 0, total = 0;
   try {
-    for (let n = 0; n < 6; n++) {
-      for (let s = 0; s < MENU_SETS.length; s++) {
-        const set = MENU_SETS[s], id = menuRestaurantId(set, n), name = set.names[n], num = n * MENU_SETS.length + s;
+    for (let n = 0; n < perSet; n++) {
+      for (let s = 0; s < sets.length; s++) {
+        const set = sets[s], id = menuRestaurantId(set, n), name = set.names[n], num = offset + n * sets.length + s;
         const lat = +(40.372 + (num % 7) * 0.009).toFixed(5), lng = +(49.805 + Math.floor(num / 7) * 0.012).toFixed(5);
         const address = 'Bakı';
-        const rows = (set.items + ';' + MENU_DRINKS).split(';').map((r) => r.split('|'));
+        const rows = (set.cat ? set.items : set.items + ';' + MENU_DRINKS).split(';').map((r) => r.split('|'));
         const products = [];
         for (let i = 0; i < rows.length; i++) {
           const [title, p, q] = rows[i];
-          btn.textContent = 'Restoran ' + (num + 1) + '/48 · ' + (i + 1) + '/' + rows.length;
+          btn.textContent = (num - offset + 1) + '/' + (sets.length * perSet) + ' · ' + (i + 1) + '/' + rows.length;
           if (!cache.has(q)) cache.set(q, await commonsImages(q));
           const pool = cache.get(q);
           if (!pool.length) { missing++; continue; }
@@ -7697,7 +7710,7 @@ async function createMenus(btn) {
           const price = Math.round(parseFloat(p) * (1 + (n % 3) * 0.05) * 10) / 10;
           const disc = (i + n) % 4 === 0 ? [10, 15, 20, 25, 30][(i + s) % 5] : 0;
           products.push({
-            name: title, price, unit: 'ədəd', category: i >= rows.length - 8 ? 'İçkilər' : 'Restoranlar',
+            name: title, price, unit: 'ədəd', category: set.cat || (i >= rows.length - 8 ? 'İçkilər' : 'Restoranlar'),
             chain: name, ownerId: id, restaurantId: id, restaurantName: name,
             restaurantAddress: address, restaurantPhone: '', restaurantLat: lat, restaurantLng: lng,
             isDiscountActive: disc > 0, discountPercent: disc, discountPercentSaved: disc,
@@ -7719,15 +7732,15 @@ async function createMenus(btn) {
     }
     toast('Hazırdır: ' + total + ' məhsul, ' + used.size + ' fərqli şəkil' + (missing ? ', ' + missing + ' məhsul şəkilsiz qaldığı üçün əlavə edilmədi' : ''), 'success');
   } catch (e) { console.error(e); toast(explainErr(e), 'error'); }
-  btn.disabled = false; btn.textContent = SEED_LABEL;
+  btn.disabled = false; btn.textContent = label;
 }
 
 async function deleteMenus(btn) {
   if (!confirm('Yalnız bu düymə ilə yaradılan restoranlar və məhsulları həmişəlik silinsin?')) return;
   btn.disabled = true;
   try {
-    for (const set of MENU_SETS) {
-      for (let n = 0; n < 6; n++) {
+    for (const set of [...MENU_SETS, ...SHOP_SETS]) {
+      for (let n = 0; n < set.names.length; n++) {
         const id = menuRestaurantId(set, n);
         const snap = await getDocs(query(collection(db, 'products'), where('restaurantId', '==', id)));
         const batch = writeBatch(db);
@@ -7740,7 +7753,10 @@ async function deleteMenus(btn) {
   } catch (e) { console.error(e); toast(explainErr(e), 'error'); }
   btn.disabled = false;
 }
-document.getElementById('seedMenusBtn').addEventListener('click', (e) => createMenus(e.currentTarget));
+document.getElementById('seedMenusBtn').addEventListener('click', (e) => createMenus(e.currentTarget, MENU_SETS, 6, 0, '🍽️ Hazır menyular yarat',
+  '48 restoran və təxminən 2000 məhsul yaradılsın? Müştəri tətbiqində görünəcək. 5-10 dəqiqə çəkir, səhifəni bağlamayın.'));
+document.getElementById('seedShopsBtn').addEventListener('click', (e) => createMenus(e.currentTarget, SHOP_SETS, 2, 48, '🛒 Hazır mağazalar yarat',
+  '20 mağaza (market, içki, alkoqol, aptek, gül və s.) və təxminən 600 məhsul yaradılsın? Müştəri tətbiqində görünəcək. Səhifəni bağlamayın.'));
 document.getElementById('unseedMenusBtn').addEventListener('click', (e) => deleteMenus(e.currentTarget));
 
 function openBulkMenuFromList() { const id = currentProductsRestaurantId; closeProductsModal(); if (id) openBulkMenu(id); }
