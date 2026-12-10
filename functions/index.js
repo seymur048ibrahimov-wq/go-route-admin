@@ -20,7 +20,8 @@ const APP_LINK = {
   courier: "https://seymur048ibrahimov-wq.github.io/go-route-kuryer/",
   customer: "https://seymur048ibrahimov-wq.github.io/go-route-user/",
   restaurant: "https://seymur048ibrahimov-wq.github.io/go-route-resdoran/",
-  admin: "https://seymur048ibrahimov-wq.github.io/go-route-admin/"
+  admin: "https://seymur048ibrahimov-wq.github.io/go-route-admin/",
+  owner: "https://seymur048ibrahimov-wq.github.io/go-route-resdoran-sahib-/"
 };
 const APP_ICON = {
   courier: "https://seymur048ibrahimov-wq.github.io/go-route-kuryer/icon-192.png",
@@ -35,9 +36,11 @@ async function collectTokens(coll, filterFn) {
   const out = [];
   snap.forEach((d) => {
     const v = d.data();
-    if (v && typeof v.fcmToken === "string" && v.fcmToken.length > 20 && (!filterFn || filterFn(v))) {
-      out.push({ token: v.fcmToken, ref: d.ref });
-    }
+    if (!v || (filterFn && !filterFn(v))) return;
+    /* ownerFcmToken: restoran sahibi panelinin ayrıca tokeni */
+    ["fcmToken", "ownerFcmToken"].forEach((field) => {
+      if (typeof v[field] === "string" && v[field].length > 20) out.push({ token: v[field], ref: d.ref, field });
+    });
   });
   return out;
 }
@@ -71,12 +74,25 @@ async function sendToTokens(list, { title, body, link, tag, icon }) {
       const code = r.error && r.error.code;
       if (code) errors[code] = (errors[code] || 0) + 1;
       if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
-        cleanups.push(chunk[idx].ref.update({ fcmToken: FieldValue.delete() }).catch(() => null));
+        cleanups.push(chunk[idx].ref.update({ [chunk[idx].field || "fcmToken"]: FieldValue.delete() }).catch(() => null));
       }
     });
     await Promise.all(cleanups);
   }
   return { success, failure, errors };
+}
+
+/* Bir restoranın işçi və sahib telefonlarına göndərir (hər biri öz tətbiqinə açılır) */
+async function sendToRestaurant(snap, msg) {
+  const v = snap.exists ? snap.data() : {};
+  const targets = [["fcmToken", APP_LINK.restaurant], ["ownerFcmToken", APP_LINK.owner]];
+  let sent = 0;
+  for (const [field, link] of targets) {
+    if (!v[field]) continue;
+    const r = await sendToTokens([{ token: v[field], ref: snap.ref, field }], { ...msg, link, icon: APP_ICON.restaurant });
+    sent += r.success;
+  }
+  return sent;
 }
 
 /* 1) Admin kampaniyası → push */
@@ -135,17 +151,15 @@ exports.notifyRestaurantNewOrder = onDocumentCreated("orders/{id}", async (event
   const o = event.data && event.data.data();
   if (!o || !o.restaurantId || o.status !== "preparing" || o.restaurantAccepted === true) return;
   const r = await db.collection("restaurants").doc(String(o.restaurantId)).get();
-  const token = r.exists && r.data().fcmToken;
-  if (!token) { logger.info("Restoranın tokeni yoxdur", o.restaurantId); return; }
   const items = Array.isArray(o.items) ? o.items : [];
   const count = items.reduce((s, i) => s + (parseFloat(i.qty || i.quantity || 1) || 1), 0);
   const total = items.reduce((s, i) => s + (parseFloat(i.price) || 0) * (parseFloat(i.qty || i.quantity || 1) || 1), 0);
-  const res = await sendToTokens([{ token, ref: r.ref }], {
+  const sent = await sendToRestaurant(r, {
     title: "🛎️ Yeni sifariş!",
     body: (count ? count + " məhsul · " : "") + total.toFixed(2) + " AZN — qəbul etmək üçün toxunun",
-    link: APP_LINK.restaurant, icon: APP_ICON.restaurant, tag: "order-" + event.params.id
+    tag: "order-" + event.params.id
   });
-  logger.info("restorana sifariş push", event.params.id, res);
+  logger.info("restorana sifariş push", event.params.id, sent);
 });
 
 /* 4) Admin bir restorana mesaj göndərəndə → həmin restoranın telefonuna push */
@@ -153,9 +167,7 @@ exports.notifyRestaurantMessage = onDocumentCreated("notifications/{id}", async 
   const n = event.data && event.data.data();
   if (!n || !n.restaurantId || n.audience !== "restaurant") return;
   const r = await db.collection("restaurants").doc(String(n.restaurantId)).get();
-  const token = r.exists && r.data().fcmToken;
-  if (!token) return;
-  await sendToTokens([{ token, ref: r.ref }], { title: n.title || "Go Route", body: n.body || "", link: APP_LINK.restaurant, icon: APP_ICON.restaurant, tag: "msg-" + event.params.id });
+  await sendToRestaurant(r, { title: n.title || "Go Route", body: n.body || "", tag: "msg-" + event.params.id });
 });
 
 /* 5) ADMİNLƏRƏ push: yeni sifariş, qəza / kuryer tapılmadı, pul çıxarma sorğusu
