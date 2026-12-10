@@ -2433,6 +2433,8 @@ window.__pushGate = function (enable) {
         <div style="display:flex;gap:10px;flex-wrap:wrap;">
           <button class="btn-secondary" id="openNotifyRestaurantModalBtn">🔔 Restorana bildiriş göndər</button>
           <button class="btn-primary" id="openNewRestaurantModalBtn">+ Yeni restoran</button>
+          <button class="btn-secondary" id="seedMenusBtn">🍽️ Hazır menyular yarat</button>
+          <button class="btn-secondary" id="unseedMenusBtn">🗑️ Hazır menyuları sil</button>
         </div>
       </div>
       <div class="bigBox">
@@ -7633,6 +7635,113 @@ async function bulkRunImport() {
   } finally { bulkBusy = false; bulkRender(); }
 }
 bulkEl('bulkImportBtn').addEventListener('click', bulkRunImport);
+
+/* ============================================================
+   HAZIR MENYULAR: 48 restoran, şəkillər Wikimedia Commons-dan (azad lisenziya)
+   ============================================================ */
+const MENU_DRINKS = "Coca-Cola 0.5 L|1.5|Coca-Cola bottle;Fanta 0.5 L|1.5|Fanta bottle;Sprite 0.5 L|1.5|Sprite bottle;Ayran|1|Ayran drink;Mineral su|0.8|mineral water bottle;Portağal şirəsi|3|orange juice glass;Limonad|3|lemonade glass;Ice Tea|2|iced tea glass";
+const MENU_SETS = [
+  { key: 'burger', names: ['Burger Evi', 'Alov Burger', 'Dadlı Dilim', 'Köz Burger', 'Burger Küncü', 'Qızıl Çörək'], items: "Klassik burger|6.5|hamburger;Çizburger|7|cheeseburger;İkiqat çizburger|9.5|double cheeseburger;Toyuq burger|6|chicken burger;Acılı toyuq burger|6.5|spicy chicken sandwich;Bekonlu burger|9|bacon burger;Göbələkli burger|8.5|mushroom burger;Vegetarian burger|6|veggie burger;BBQ burger|8.5|barbecue burger;Balıq burger|7|fish burger;Slider dəsti|10|slider burgers;Mal əti burger XL|11|beef burger;Burger menyu|10.5|hamburger and french fries;Kartof fri|3|french fries;Kənd kartofu|3.5|potato wedges;Soğan halqaları|3.5|onion rings;Toyuq naggets|5|chicken nuggets;Toyuq qanadları|7|buffalo wings;Pendir çubuqları|5.5|mozzarella sticks;Sezar salatı|6|caesar salad;Kələm salatı|2.5|coleslaw;Xot-doq|4|hot dog;Klab sendviç|6.5|club sandwich;Toyuq strips|6|chicken strips;Çili kartof|5|chili cheese fries;Ketçup sous|0.5|ketchup;Mayonez sous|0.5|mayonnaise;Pendir sousu|0.8|cheese sauce;Çokoladlı milkşeyk|4|chocolate milkshake;Çiyələkli milkşeyk|4|strawberry milkshake;Brauni|3.5|chocolate brownie;Donat|2|doughnut" },
+  { key: 'pizza', names: ['Pizza Ocağı', 'Odun Peçi', 'Xəmir Ustası', 'Dilim Pizza', 'Pendirli Küçə', 'Roma Küncü'], items: "Marqarita|8|pizza margherita;Pepperoni|11|pepperoni pizza;Dörd pendirli|12|quattro formaggi pizza;Göbələkli pizza|10|mushroom pizza;Vegetarian pizza|9.5|vegetable pizza;Toyuqlu pizza|11|chicken pizza;BBQ pizza|12|barbecue chicken pizza;Havay pizzası|11|Hawaiian pizza;Ton balıqlı pizza|12|tuna pizza;Dəniz məhsulları pizzası|14|seafood pizza;Diavola|12|pizza diavola;Kapriçioza|12|pizza capricciosa;Kalzone|10|calzone;Fokaçça|4|focaccia;Sarımsaqlı çörək|3.5|garlic bread;Brusketta|4.5|bruschetta;Spaqetti Boloneze|9|spaghetti bolognese;Karbonara|9.5|spaghetti carbonara;Penne Arrabiata|8|penne arrabbiata;Fettuçini Alfredo|9.5|fettuccine alfredo;Lazanya|10|lasagne;Ravioli|10|ravioli;Risotto|10|risotto;Yunan salatı|6|greek salad;Kapreze|7|caprese salad;Sezar salatı|6.5|caesar salad;Minestrone|5|minestrone soup;Tiramisu|5.5|tiramisu;Panna kotta|5|panna cotta;Çizkeyk|5.5|cheesecake;Dondurma|3|gelato" },
+  { key: 'doner', names: ['Dönər Dünyası', 'Ocaq Başı', 'Şiş və Lavaş', 'Köz Dönər', 'Təndir Evi', 'Dürüm Ustası'], items: "Toyuq dönər lavaşda|4|chicken doner wrap;Ət dönər lavaşda|5|döner dürüm;Toyuq dönər çörəkdə|3.5|doner kebab sandwich;Ət dönər çörəkdə|4.5|döner kebab bread;İsgəndər kabab|9|Iskender kebab;Dönər boşqabda|7|doner kebab plate;Adana kabab|8|Adana kebab;Lülə kabab|7|lula kebab;Toyuq şiş|7.5|chicken shish kebab;Quzu tikə kabab|11|lamb shish kebab;Qutab ətli|1.5|qutab;Pide|7|Turkish pide;Lahmacun|3|lahmacun;Falafel dürüm|4|falafel wrap;Humus|4|hummus;Mərci şorbası|3|lentil soup;Dovğa|3|dovga soup;Piti|8|piti food;Dolma|7|dolma;Plov|9|pilaf with meat;Çoban salatı|3.5|shepherd salad;Turşu|2|pickled vegetables;Kartof fri|3|french fries;Düyü qarniri|2.5|cooked rice;Təndir çörəyi|0.8|tandoor bread;Paxlava|3|baklava;Şəkərbura|2.5|shekerbura;Künefe|6|künefe;Sütlaç|3|rice pudding;Qara çay|2|black tea glass" },
+  { key: 'milli', names: ['Ata Süfrəsi', 'Nənə Mətbəxi', 'Qazan Evi', 'Saj və Süfrə', 'Bağça Mətbəxi', 'Sarı Plov'], items: "Plov|9|pilaf;Şah plov|12|shah pilaf;Toyuq plov|8|chicken pilaf;Ətli dolma|7|dolma;Badımcan dolması|7|stuffed eggplant;Bibər dolması|7|stuffed peppers;Düşbərə|5|dushbara;Xəngəl|6|khingal;Gürzə|6|manti dumplings;Qutab ətli|1.5|qutab;Göyərti qutabı|1.2|kutab greens;Piti|8|piti stew;Küftə-bozbaş|7|kofta soup;Dovğa|3|dovga;Mərci şorbası|3|lentil soup;Toyuq şorbası|3.5|chicken soup;Lülə kabab|7|lula kebab;Tikə kabab|11|shashlik;Antrekot|13|lamb chops grilled;Balıq kababı|10|grilled fish;Səbzi qovurma|9|ghormeh sabzi;Çığırtma|7|chicken stew;Küku|5|kuku sabzi;Çoban salatı|3.5|shepherd salad;Manqal salatı|5|grilled vegetable salad;Pendir göyərti|4|cheese and herbs plate;Turşu|2|pickles;Təndir çörəyi|0.8|tandoor bread;Paxlava|3|baklava;Şəkərbura|2.5|shekerbura;Şorqoğalı|2|shor gogal;Mürəbbə|3|fruit preserves jar;Qara çay|2|black tea armudu;Kompot|2|compote drink" },
+  { key: 'sushi', names: ['Sakura Roll', 'Sushi Limanı', 'Düyü və Dalğa', 'Mavi Balıq', 'Roll Ustası', 'Tokio Küncü'], items: "Filadelfiya roll|11|Philadelphia roll sushi;Kaliforniya roll|10|California roll;Əjdaha roll|13|dragon roll sushi;Qızıl balıq nigiri|6|salmon nigiri;Tuna nigiri|7|tuna nigiri;Krevet nigiri|6|ebi nigiri;Ilanbalığı nigiri|8|unagi nigiri;Qızıl balıq maki|6|salmon maki;Xiyar maki|4|kappa maki;Tuna maki|7|tekka maki;Avokado maki|5|avocado maki;Tempura roll|10|tempura sushi roll;Rainbow roll|12|rainbow roll;Futomaki|9|futomaki;Uramaki|9|uramaki;Temaki|7|temaki;Gunkan|6|gunkan maki;Sashimi dəsti|16|sashimi;Sushi dəsti 24|24|sushi platter;Sushi dəsti 40|38|sushi set;Miso şorbası|4|miso soup;Ramen|9|ramen;Udon|8|udon;Soba|8|soba;Gyoza|6|gyoza;Krevet tempura|9|shrimp tempura;Edamame|4|edamame;Yosun salatı|5|seaweed salad;Poke bowl|12|poke bowl;Onigiri|3|onigiri;Takoyaki|6|takoyaki;Teriyaki toyuq|9|teriyaki chicken;Mochi|5|mochi dessert;Yaşıl çay|2.5|green tea cup" },
+  { key: 'dessert', names: ['Şirin Anlar', 'Bal Kafe', 'Qəhvə Qoxusu', 'Krem Evi', 'Vanil Küncü', 'Səhər Fincanı'], items: "Çizkeyk|5.5|cheesecake slice;Tiramisu|5.5|tiramisu;Napoleon|4.5|mille-feuille;Medovik|4.5|honey cake;Çokoladlı tort|5|chocolate cake;Qırmızı məxmər|5.5|red velvet cake;Yerkökü tortu|4.5|carrot cake;Meyvəli tart|5|fruit tart;Ekler|2.5|eclair;Profiterol|5|profiterole;Makaron|2|macarons;Kruassan|3|croissant;Çokoladlı kruassan|3.5|pain au chocolat;Maffin|2.5|muffin;Kapkeyk|3|cupcake;Brauni|3.5|brownie;Peçenye|1.5|chocolate chip cookies;Donat|2|donut;Vafli|5|waffles;Pankeyk|5|pancakes;Krep|4.5|crepe;Dondurma|3|ice cream scoop;Panna kotta|5|panna cotta;Krem brüle|5.5|creme brulee;Paxlava|3|baklava;Künefe|6|kunefe;Espresso|2|espresso;Amerikano|2.5|americano coffee;Kapuçino|3.5|cappuccino;Latte|4|caffe latte;Moka|4.5|caffe mocha;İsti şokolad|4|hot chocolate;Buzlu qəhvə|4|iced coffee;Smuzi|5|fruit smoothie" },
+  { key: 'chicken', names: ['Qızıl Qanad', 'Xırt Toyuq', 'Toyuq Ocağı', 'Qril Meydanı', 'Çıtır Küncü', 'Manqal Vaxtı'], items: "Qızardılmış toyuq|8|fried chicken;Acılı qanadlar|7|hot wings;BBQ qanadlar|7.5|barbecue chicken wings;Ballı qanadlar|7.5|honey chicken wings;Toyuq budu|6|chicken drumsticks;Qril toyuq|12|grilled chicken;Bütöv toyuq|15|roast chicken;Toyuq döşü|8|grilled chicken breast;Naggets|5|chicken nuggets;Strips|6|chicken tenders;Popkorn toyuq|5.5|popcorn chicken;Toyuq səbəti|14|fried chicken bucket;Toyuq şiş|7.5|chicken skewers;Tabaka|13|chicken tabaka;Toyuq rapı|5.5|chicken wrap;Toyuq sendviç|6|chicken sandwich;Toyuqlu salat|7|chicken salad;Sezar salatı|6.5|caesar salad;Kələm salatı|2.5|coleslaw;Kartof fri|3|french fries;Kartof püresi|3|mashed potatoes;Kənd kartofu|3.5|potato wedges;Qarğıdalı|2.5|corn on the cob;Düyü|2.5|rice bowl;Soğan halqaları|3.5|onion rings;Pendir topları|4.5|cheese balls fried;Sarımsaq sousu|0.8|garlic sauce;BBQ sous|0.8|barbecue sauce;Acı sous|0.8|hot sauce;Çörək|1|bread rolls;Toyuq şorbası|3.5|chicken noodle soup;Tost|4|toasted sandwich;Brauni|3.5|brownie;Maffin|2.5|blueberry muffin" },
+  { key: 'asia', names: ['Əjdaha Mətbəxi', 'Vok Ustası', 'Bambuk Evi', 'Ədviyyat Yolu', 'Asiya Küncü', 'Qırmızı Fənər'], items: "Vok toyuq əriştə|9|chicken chow mein;Vok mal əti|11|beef noodles;Qızardılmış düyü|7|fried rice;Yumurtalı düyü|6|egg fried rice;Turş-şirin toyuq|9|sweet and sour chicken;Kung Pao|10|kung pao chicken;Pekin ördəyi|18|Peking duck;Dim sum|8|dim sum;Bao|5|baozi;Spring roll|5|spring rolls;Vonton şorbası|5|wonton soup;Tom Yam|9|tom yum;Pad Thai|10|pad thai;Yaşıl karri|10|green curry;Qırmızı karri|10|red curry;Butter chicken|11|butter chicken;Tikka masala|11|chicken tikka masala;Biryani|9|biryani;Naan|2|naan bread;Samosa|4|samosa;Pho|9|pho;Banh mi|6|banh mi;Bibimbap|10|bibimbap;Kimçi|3|kimchi;Tteokbokki|7|tteokbokki;Korean toyuq|10|Korean fried chicken;Satay|7|satay;Nasi Goreng|9|nasi goreng;Mapo Tofu|8|mapo tofu;Brokkolili mal əti|11|beef with broccoli;Krevet vok|12|stir fried shrimp;Tərəvəz vok|7|vegetable stir fry;Manqo düyü|6|mango sticky rice;Qızardılmış banan|4|fried banana" },
+];
+
+/* Hər axtarış üçün azad lisenziyalı şəkillər siyahısı (Wikimedia Commons) */
+async function commonsImages(q) {
+  const url = 'https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch=' +
+    encodeURIComponent(q + ' filetype:bitmap') + '&prop=imageinfo&iiprop=url%7Cmime%7Cextmetadata&iiurlwidth=600';
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const j = await res.json();
+      return Object.values((j.query && j.query.pages) || {}).sort((a, b) => a.index - b.index)
+        .map((p) => p.imageinfo && p.imageinfo[0]).filter((i) => i && i.mime === 'image/jpeg' && i.thumburl)
+        .map((i) => ({ img: i.thumburl, lic: (i.extmetadata && i.extmetadata.LicenseShortName && i.extmetadata.LicenseShortName.value) || '', page: i.descriptionurl }))
+        .filter((i) => /^(CC0|Public domain|CC BY)/i.test(i.lic))
+        .map((i) => ({ img: i.img, imgCredit: i.lic + ' · ' + i.page }));
+    } catch (e) { console.warn('Şəkil axtarışı alınmadı:', q, e); await new Promise((r) => setTimeout(r, 1500 * (attempt + 1))); }
+  }
+  return [];
+}
+
+const menuRestaurantId = (set, n) => 'menu_' + set.key + '_' + n;
+const SEED_LABEL = '🍽️ Hazır menyular yarat';
+
+async function createMenus(btn) {
+  if (!confirm('48 restoran və təxminən 2000 məhsul yaradılsın? Müştəri tətbiqində görünəcək. 5-10 dəqiqə çəkir, səhifəni bağlamayın.')) return;
+  btn.disabled = true;
+  const cache = new Map(), used = new Set();
+  let missing = 0, total = 0;
+  try {
+    for (let n = 0; n < 6; n++) {
+      for (let s = 0; s < MENU_SETS.length; s++) {
+        const set = MENU_SETS[s], id = menuRestaurantId(set, n), name = set.names[n], num = n * MENU_SETS.length + s;
+        const lat = +(40.372 + (num % 7) * 0.009).toFixed(5), lng = +(49.805 + Math.floor(num / 7) * 0.012).toFixed(5);
+        const address = 'Bakı';
+        const rows = (set.items + ';' + MENU_DRINKS).split(';').map((r) => r.split('|'));
+        const products = [];
+        for (let i = 0; i < rows.length; i++) {
+          const [title, p, q] = rows[i];
+          btn.textContent = 'Restoran ' + (num + 1) + '/48 · ' + (i + 1) + '/' + rows.length;
+          if (!cache.has(q)) cache.set(q, await commonsImages(q));
+          const pool = cache.get(q);
+          if (!pool.length) { missing++; continue; }
+          const pic = pool.find((x) => !used.has(x.img)) || pool[n % pool.length];
+          used.add(pic.img);
+          const price = Math.round(parseFloat(p) * (1 + (n % 3) * 0.05) * 10) / 10;
+          const disc = (i + n) % 4 === 0 ? [10, 15, 20, 25, 30][(i + s) % 5] : 0;
+          products.push({
+            name: title, price, unit: 'ədəd', category: i >= rows.length - 8 ? 'İçkilər' : 'Restoranlar',
+            chain: name, ownerId: id, restaurantId: id, restaurantName: name,
+            restaurantAddress: address, restaurantPhone: '', restaurantLat: lat, restaurantLng: lng,
+            isDiscountActive: disc > 0, discountPercent: disc, discountPercentSaved: disc,
+            discountedPrice: disc ? (price - price * disc / 100).toFixed(2) : '', discountEndsAt: 0,
+            rating: 5.0, img: pic.img, imgCredit: pic.imgCredit, seeded: true, createdAt: Date.now() + i
+          });
+        }
+        if (!products.length) throw new Error('Şəkil tapılmadı, interneti yoxlayıb yenidən basın');
+        await setDoc(doc(db, 'restaurants', id), {
+          restaurantId: id, name, chain: name, phone: '', restaurantAddress: address, restaurantLat: lat, restaurantLng: lng,
+          geohash: encodeGeohash(lat, lng, 9), role: 'restaurant', active: true, isVerified: true, seeded: true,
+          openTime: '00:00', closeTime: '23:59', autoHours: false, commission: 0, photoURL: products[0].img, createdAt: serverTimestamp()
+        });
+        const batch = writeBatch(db);
+        products.forEach((x, i) => batch.set(doc(db, 'products', id + '_' + i), x));
+        await batch.commit();
+        total += products.length;
+      }
+    }
+    toast('Hazırdır: ' + total + ' məhsul, ' + used.size + ' fərqli şəkil' + (missing ? ', ' + missing + ' məhsul şəkilsiz qaldığı üçün əlavə edilmədi' : ''), 'success');
+  } catch (e) { console.error(e); toast(explainErr(e), 'error'); }
+  btn.disabled = false; btn.textContent = SEED_LABEL;
+}
+
+async function deleteMenus(btn) {
+  if (!confirm('Yalnız bu düymə ilə yaradılan restoranlar və məhsulları həmişəlik silinsin?')) return;
+  btn.disabled = true;
+  try {
+    for (const set of MENU_SETS) {
+      for (let n = 0; n < 6; n++) {
+        const id = menuRestaurantId(set, n);
+        const snap = await getDocs(query(collection(db, 'products'), where('restaurantId', '==', id)));
+        const batch = writeBatch(db);
+        snap.forEach((d) => batch.delete(d.ref));
+        batch.delete(doc(db, 'restaurants', id));
+        await batch.commit();
+      }
+    }
+    toast('Hazır menyular silindi', 'info');
+  } catch (e) { console.error(e); toast(explainErr(e), 'error'); }
+  btn.disabled = false;
+}
+document.getElementById('seedMenusBtn').addEventListener('click', (e) => createMenus(e.currentTarget));
+document.getElementById('unseedMenusBtn').addEventListener('click', (e) => deleteMenus(e.currentTarget));
 
 function openBulkMenuFromList() { const id = currentProductsRestaurantId; closeProductsModal(); if (id) openBulkMenu(id); }
 window.openBulkMenuFromList = openBulkMenuFromList;
