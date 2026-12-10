@@ -19,13 +19,13 @@ const COLLECTION = { courier: "couriers", customer: "users", restaurant: "restau
 const APP_LINK = {
   courier: "https://seymur048ibrahimov-wq.github.io/go-route-kuryer/",
   customer: "https://seymur048ibrahimov-wq.github.io/go-route-user/",
-  restaurant: "https://seymur048ibrahimov-wq.github.io/bakugo-resturant/",
+  restaurant: "https://seymur048ibrahimov-wq.github.io/go-route-resdoran/",
   admin: "https://seymur048ibrahimov-wq.github.io/go-route-admin/"
 };
 const APP_ICON = {
   courier: "https://seymur048ibrahimov-wq.github.io/go-route-kuryer/icon-192.png",
   customer: "https://seymur048ibrahimov-wq.github.io/go-route-user/icon-192.png",
-  restaurant: "https://seymur048ibrahimov-wq.github.io/bakugo-resturant/icon-192.png",
+  restaurant: "https://seymur048ibrahimov-wq.github.io/go-route-resdoran/icon-192.png",
   admin: "https://seymur048ibrahimov-wq.github.io/go-route-admin/icon-192.png"
 };
 
