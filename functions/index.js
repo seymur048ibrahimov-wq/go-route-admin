@@ -13,7 +13,7 @@ const { getMessaging } = require("firebase-admin/messaging");
 
 initializeApp();
 const db = getFirestore();
-setGlobalOptions({ maxInstances: 5 });
+setGlobalOptions({ region: "europe-west1", maxInstances: 5 });
 
 const COLLECTION = { courier: "couriers", customer: "users", restaurant: "restaurants" };
 const APP_LINK = {
