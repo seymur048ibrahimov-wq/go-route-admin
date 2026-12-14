@@ -32,19 +32,39 @@ const APP_ICON = {
   admin: "https://seymur048ibrahimov-wq.github.io/go-route-admin/icon-192.png"
 };
 
-/* Bir kolleksiyadakı (istəyə görə filtrli) bütün tokenləri yığır: [{token, ref}] */
+/* Bir kolleksiyadakı (istəyə görə filtrli) bütün tokenləri yığır: [{token, ref, field, array}]
+   Hər sənəddə: fcmToken (son cihaz), ownerFcmToken (restoran sahibi), fcmTokens[] (bütün cihazlar) */
 async function collectTokens(coll, filterFn) {
   const snap = await db.collection(coll).get();
   const out = [];
   snap.forEach((d) => {
     const v = d.data();
-    if (!v || (filterFn && !filterFn(v))) return;
-    /* ownerFcmToken: restoran sahibi panelinin ayrıca tokeni */
+    if (!v || (filterFn && !filterFn(v, d.id))) return;
     ["fcmToken", "ownerFcmToken"].forEach((field) => {
       if (typeof v[field] === "string" && v[field].length > 20) out.push({ token: v[field], ref: d.ref, field });
     });
+    if (Array.isArray(v.fcmTokens)) {
+      v.fcmTokens.forEach((t) => { if (typeof t === "string" && t.length > 20) out.push({ token: t, ref: d.ref, field: "fcmTokens", array: true }); });
+    }
   });
   return out;
+}
+
+/* pushTokens: cihaz qeydiyyatları (giriş etməmiş də daxil). role: customer | courier (köhnə qeydlərdə yoxdur = customer) */
+async function collectDeviceTokens(roleFilter) {
+  const snap = await db.collection("pushTokens").get();
+  const out = [];
+  snap.forEach((d) => {
+    const v = d.data();
+    if (!v || typeof v.fcmToken !== "string" || v.fcmToken.length < 20) return;
+    if (roleFilter && !roleFilter(v)) return;
+    out.push({ token: v.fcmToken, ref: d.ref, field: "fcmToken", doc: true, uid: v.uid || null });
+  });
+  return out;
+}
+
+function uniqueTokens(list) {
+  return [...new Map(list.map((t) => [t.token, t])).values()];
 }
 
 /* 500-lük partiyalarla göndərir, etibarsız tokenləri bazadan silir. */
@@ -56,6 +76,7 @@ async function sendToTokens(list, { title, body, link, tag, icon }) {
     const res = await getMessaging().sendEachForMulticast({
       tokens: chunk.map((x) => x.token),
       notification: { title, body },
+      android: { priority: "high", ttl: 86400000 },
       webpush: {
         notification: {
           icon: icon || APP_ICON.courier,
@@ -76,7 +97,10 @@ async function sendToTokens(list, { title, body, link, tag, icon }) {
       const code = r.error && r.error.code;
       if (code) errors[code] = (errors[code] || 0) + 1;
       if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
-        cleanups.push(chunk[idx].ref.update({ [chunk[idx].field || "fcmToken"]: FieldValue.delete() }).catch(() => null));
+        const it = chunk[idx];
+        if (it.doc) cleanups.push(it.ref.delete().catch(() => null));
+        else if (it.array) cleanups.push(it.ref.update({ fcmTokens: FieldValue.arrayRemove(it.token) }).catch(() => null));
+        else cleanups.push(it.ref.update({ [it.field || "fcmToken"]: FieldValue.delete() }).catch(() => null));
       }
     });
     await Promise.all(cleanups);
@@ -110,9 +134,10 @@ exports.sendPushQueue = onDocumentCreated("pushQueue/{id}", async (event) => {
   }
   try {
     let tokens = await collectTokens(coll);
-    /* Müştəri kampaniyası hesabı olmayan cihazlara da gedir */
-    if (audience === "customer") tokens = tokens.concat(await collectTokens("pushTokens"));
-    tokens = [...new Map(tokens.map((t) => [t.token, t])).values()];
+    /* Hesabı olmayan və ya əlavə cihazlar da (pushTokens) bildiriş alsın */
+    if (audience === "customer") tokens = tokens.concat(await collectDeviceTokens((v) => !v.role || v.role === "customer"));
+    if (audience === "courier") tokens = tokens.concat(await collectDeviceTokens((v) => v.role === "courier"));
+    tokens = uniqueTokens(tokens);
     const r = tokens.length
       ? await sendToTokens(tokens, { title: job.title || "Go Route", body: job.body || "", link: APP_LINK[audience], icon: APP_ICON[audience], tag: "camp-" + (job.campaignId || event.params.id) })
       : { success: 0, failure: 0, errors: {} };
@@ -138,7 +163,12 @@ exports.notifyNewOrder = onDocumentWritten("orders/{id}", async (event) => {
   const isNewSearch = !before || before.status !== "searching_courier" || before.searchStartedAt !== after.searchStartedAt;
   if (!isNewSearch) return;
 
-  const tokens = await collectTokens("couriers", (c) => c.status === "online" && c.isAvailable !== false && c.isBlocked !== true);
+  const onlineOk = (c) => c.status === "online" && c.isAvailable !== false && c.isBlocked !== true;
+  const onlineIds = new Set();
+  (await db.collection("couriers").get()).forEach((d) => { if (onlineOk(d.data() || {})) onlineIds.add(d.id); });
+  let tokens = await collectTokens("couriers", onlineOk);
+  /* Kuryerin bütün cihazları (pushTokens) də — yalnız ONLINE olanlar */
+  tokens = uniqueTokens(tokens.concat(await collectDeviceTokens((v) => v.role === "courier" && v.uid && onlineIds.has(v.uid))));
   if (!tokens.length) { logger.info("ONLINE kuryer tokeni yoxdur", event.params.id); return; }
 
   const where = after.restaurantName ? ("📍 " + after.restaurantName) : "Yaxınlıqda yeni çatdırılma var";
@@ -230,9 +260,14 @@ exports.notifyCustomerOrderStatus = onDocumentWritten("orders/{id}", async (even
   if (!msg) return;
 
   const u = await db.collection("users").doc(String(after.userId)).get();
-  const token = u.exists ? u.data().fcmToken : null;
-  if (!token) return;
-  const r = await sendToTokens([{ token, ref: u.ref, field: "fcmToken" }], {
+  const ud = u.exists ? u.data() : {};
+  let list = [];
+  if (typeof ud.fcmToken === "string" && ud.fcmToken.length > 20) list.push({ token: ud.fcmToken, ref: u.ref, field: "fcmToken" });
+  if (Array.isArray(ud.fcmTokens)) ud.fcmTokens.forEach((t) => { if (typeof t === "string" && t.length > 20) list.push({ token: t, ref: u.ref, field: "fcmTokens", array: true }); });
+  list = list.concat(await collectDeviceTokens((v) => v.uid === String(after.userId)));
+  list = uniqueTokens(list);
+  if (!list.length) return;
+  const r = await sendToTokens(list, {
     title: msg[0], body: msg[1], link: APP_LINK.customer, icon: APP_ICON.customer, tag: "status-" + event.params.id
   });
   logger.info("müştəriyə status push", event.params.id, after.status, r.success);
@@ -242,7 +277,10 @@ exports.notifyCustomerOrderStatus = onDocumentWritten("orders/{id}", async (even
 exports.registerPush = onCall(async (req) => {
   const token = req.data && req.data.token;
   if (typeof token !== "string" || token.length < 20 || token.length > 4096) throw new HttpsError("invalid-argument", "token");
+  const role = req.data && req.data.role === "courier" ? "courier" : "customer";
   const id = createHash("sha256").update(token).digest("hex");
-  await db.collection("pushTokens").doc(id).set({ fcmToken: token, updatedAt: FieldValue.serverTimestamp() });
+  const doc = { fcmToken: token, role, updatedAt: FieldValue.serverTimestamp() };
+  if (req.auth && req.auth.uid) doc.uid = req.auth.uid;
+  await db.collection("pushTokens").doc(id).set(doc, { merge: true });
   return { ok: true };
 });
