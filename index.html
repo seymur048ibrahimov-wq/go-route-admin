@@ -3161,7 +3161,7 @@ window.__pushGate = function (enable) {
 
     <div id="allonline" class="page hidden">
       <div class="section-head">
-        <div><h1>Hamını aktiv et</h1><p>Bir düymə ilə bütün kuryerləri və müştəriləri onlayn edin</p></div>
+        <div><h1>Hamını aktiv et</h1><p>Bir düymə ilə bütün kuryerləri və müştəriləri onlayn və ya offline edin — kuryer tətbiqi bağlı olsa belə status dəyişir; kuryer istəsə özü də offline edə bilər</p></div>
       </div>
       <div class="bigBox">
         <div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:14px;">
@@ -3172,6 +3172,11 @@ window.__pushGate = function (enable) {
           <button class="btn-primary" id="aoCouriers">🛵 Bütün kuryerləri aktiv et</button>
           <button class="btn-primary" id="aoUsers">👤 Bütün müştəriləri aktiv et</button>
           <button class="btn-primary" id="aoBoth">✅ Hamısını aktiv et</button>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
+          <button class="btn-secondary" id="aoCouriersOff">⏸ Bütün kuryerləri offline et</button>
+          <button class="btn-secondary" id="aoUsersOff">⏸ Bütün müştəriləri offline et</button>
+          <button class="btn-secondary" id="aoBothOff">⏸ Hamısını offline et</button>
         </div>
         <p id="aoLog" style="margin-top:12px;color:#6b7280;font-size:14px;white-space:pre-wrap;"></p>
         <p style="margin-top:8px;color:#9ca3af;font-size:12px;">Bloklanmış və təsdiqlənməmiş kuryerlər aktiv edilmir.</p>
@@ -6857,46 +6862,55 @@ async function aoRefresh() {
     document.getElementById('aoUStat').textContent = u.docs.filter(d => d.data().status === 'online').length + ' / ' + u.size;
   } catch (e) { console.error(e); }
 }
-async function aoSetOnline(colName, skip) {
+async function aoSetOnline(colName, skip, on = true) {
   const snap = await getDocs(collection(db, colName));
-  const targets = snap.docs.filter(d => !(skip && skip(d.data())));
+  const targets = snap.docs.filter(d => !(skip && skip(d.data(), d.id)));
   // Kuryer: sifariş push-unu göndərən funksiya və kuryer tətbiqi "isAvailable"-a da baxır — onsuz "online" boş sözdür
-  const extra = colName === 'couriers' ? { isAvailable: true } : {};
+  let patch;
+  if (on) patch = { status: 'online', online: true, lastSeen: serverTimestamp() };
+  else patch = { status: 'offline', online: false };
+  if (colName === 'couriers') patch.isAvailable = on;
   for (let i = 0; i < targets.length; i += 400) {
     const batch = _writeBatch(db);
-    targets.slice(i, i + 400).forEach(d => batch.update(doc(db, colName, d.id), Object.assign({ status: 'online', online: true, lastSeen: serverTimestamp() }, extra)));
+    targets.slice(i, i + 400).forEach(d => batch.update(doc(db, colName, d.id), patch));
     await batch.commit();
   }
   return { done: targets.length, skipped: snap.size - targets.length };
 }
-async function aoRun(jobs, question) {
+async function aoRun(jobs, question, on = true) {
   if (!confirm(question)) return;
-  const ids = ['aoCouriers', 'aoUsers', 'aoBoth'];
-  ids.forEach(id => document.getElementById(id).disabled = true);
+  const ids = ['aoCouriers', 'aoUsers', 'aoBoth', 'aoCouriersOff', 'aoUsersOff', 'aoBothOff'];
+  ids.forEach(id => { const e = document.getElementById(id); if (e) e.disabled = true; });
   const logEl = document.getElementById('aoLog');
   logEl.textContent = 'İcra olunur…';
   try {
     const out = [];
     if (jobs.includes('c')) {
-      const r = await aoSetOnline('couriers', c => c.isBlocked === true || c.isVerified === false || c.isVerified === 0);
-      out.push('🛵 Kuryer: ' + r.done + ' aktiv edildi' + (r.skipped ? ', ' + r.skipped + ' (bloklu/təsdiqsiz) keçildi' : ''));
+      const busy = new Set(state.orders.filter(o => o.courierId && ACTIVE_ORDER_STATUSES.includes(o.status)).map(o => o.courierId));
+      const r = await aoSetOnline('couriers', (c, id) => on
+        ? (c.isBlocked === true || c.isVerified === false || c.isVerified === 0)
+        : busy.has(id), on);   // offline edəndə aktiv sifarişi olan kuryerə toxunmuruq
+      out.push('🛵 Kuryer: ' + r.done + (on ? ' aktiv edildi' : ' offline edildi') + (r.skipped ? ', ' + r.skipped + (on ? ' (bloklu/təsdiqsiz)' : ' (aktiv sifarişi var)') + ' keçildi' : ''));
     }
     if (jobs.includes('u')) {
-      const r = await aoSetOnline('users');
-      out.push('👤 Müştəri: ' + r.done + ' aktiv edildi');
+      const r = await aoSetOnline('users', null, on);
+      out.push('👤 Müştəri: ' + r.done + (on ? ' aktiv edildi' : ' offline edildi'));
     }
     logEl.textContent = out.join('\n');
-    try { __log('allOnline', 'couriers/_bulk', { jobs: jobs.join(',') }); } catch (e) {}
-    toast('Hamı aktiv edildi', 'success');
+    try { __log(on ? 'allOnline' : 'allOffline', 'couriers/_bulk', { jobs: jobs.join(',') }); } catch (e) {}
+    toast(on ? 'Hamı aktiv edildi' : 'Hamı offline edildi', 'success');
     aoRefresh();
   } catch (e) {
     logEl.textContent = 'Xəta: ' + (e.code || '') + ' ' + (e.message || e);
     toast('Xəta baş verdi', 'error');
-  } finally { ids.forEach(id => document.getElementById(id).disabled = false); }
+  } finally { ids.forEach(id => { const e = document.getElementById(id); if (e) e.disabled = false; }); }
 }
 document.getElementById('aoCouriers').addEventListener('click', () => aoRun(['c'], 'Bütün kuryerlər onlayn olsun?'));
 document.getElementById('aoUsers').addEventListener('click', () => aoRun(['u'], 'Bütün müştərilər onlayn olsun?'));
 document.getElementById('aoBoth').addEventListener('click', () => aoRun(['c', 'u'], 'Bütün kuryerlər və müştərilər onlayn olsun?'));
+document.getElementById('aoCouriersOff').addEventListener('click', () => aoRun(['c'], 'Bütün kuryerlər offline olsun? (aktiv sifarişi olanlara toxunulmur)', false));
+document.getElementById('aoUsersOff').addEventListener('click', () => aoRun(['u'], 'Bütün müştərilər offline olsun?', false));
+document.getElementById('aoBothOff').addEventListener('click', () => aoRun(['c', 'u'], 'Bütün kuryerlər və müştərilər offline olsun?', false));
 
 /* ============================================================
    AXTARIŞ
