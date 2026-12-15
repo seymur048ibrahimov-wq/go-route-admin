@@ -108,6 +108,32 @@ async function sendToTokens(list, { title, body, link, tag, icon }) {
   return { success, failure, errors };
 }
 
+/* Native Android kuryer tətbiqinə "data" mesajı (bildiriş bloku YOX): tətbiq bağlı olsa da OrderMessagingService
+   işə düşür və sifariş səsini dövrə ilə çalır. ttl qısadır — təklif 60 saniyəlikdir. */
+async function sendDataToTokens(list, data, ttlMs) {
+  let success = 0, failure = 0;
+  for (let i = 0; i < list.length; i += 500) {
+    const chunk = list.slice(i, i + 500);
+    const res = await getMessaging().sendEachForMulticast({
+      tokens: chunk.map((x) => x.token),
+      data,
+      android: { priority: "high", ttl: ttlMs || 60000 }
+    });
+    success += res.successCount;
+    failure += res.failureCount;
+    const cleanups = [];
+    res.responses.forEach((r, idx) => {
+      const code = r.error && r.error.code;
+      if (code === "messaging/registration-token-not-registered" || code === "messaging/invalid-registration-token") {
+        const it = chunk[idx];
+        cleanups.push(it.ref.update({ fcmToken: FieldValue.delete(), fcmTokens: FieldValue.arrayRemove(it.token) }).catch(() => null));
+      }
+    });
+    await Promise.all(cleanups);
+  }
+  return { success, failure };
+}
+
 /* Bir restoranın işçi və sahib telefonlarına göndərir (hər biri öz tətbiqinə açılır) */
 async function sendToRestaurant(snap, msg) {
   const v = snap.exists ? snap.data() : {};
@@ -165,11 +191,31 @@ exports.notifyNewOrder = onDocumentWritten("orders/{id}", async (event) => {
 
   const onlineOk = (c) => c.status === "online" && c.isAvailable !== false && c.isBlocked !== true;
   const onlineIds = new Set();
-  (await db.collection("couriers").get()).forEach((d) => { if (onlineOk(d.data() || {})) onlineIds.add(d.id); });
-  let tokens = await collectTokens("couriers", onlineOk);
-  /* Kuryerin bütün cihazları (pushTokens) də — yalnız ONLINE olanlar */
-  tokens = uniqueTokens(tokens.concat(await collectDeviceTokens((v) => v.role === "courier" && v.uid && onlineIds.has(v.uid))));
-  if (!tokens.length) { logger.info("ONLINE kuryer tokeni yoxdur", event.params.id); return; }
+  const nativeIds = new Set();
+  const nativeTokens = [];
+  (await db.collection("couriers").get()).forEach((d) => {
+    const c = d.data() || {};
+    if (!onlineOk(c)) return;
+    onlineIds.add(d.id);
+    /* Native Android tətbiqi: sifariş "data" mesajı ilə gedir (bağlı tətbiqdə də dövrə ilə çalan səs) */
+    if (c.nativeApp === true && typeof c.fcmToken === "string" && c.fcmToken.length > 20) {
+      nativeIds.add(d.id);
+      nativeTokens.push({ token: c.fcmToken, ref: d.ref });
+    }
+  });
+  let tokens = await collectTokens("couriers", (c, id) => onlineOk(c) && !nativeIds.has(id));
+  /* Kuryerin bütün cihazları (pushTokens) də — yalnız ONLINE olanlar (native olanlar ayrıca göndərilir) */
+  tokens = uniqueTokens(tokens.concat(await collectDeviceTokens((v) => v.role === "courier" && v.uid && onlineIds.has(v.uid) && !nativeIds.has(v.uid))));
+  if (nativeTokens.length) {
+    const nr = await sendDataToTokens(nativeTokens, {
+      type: "new_order",
+      orderId: String(event.params.id),
+      restaurantName: String(after.restaurantName || ""),
+      body: after.restaurantName ? ("📍 " + after.restaurantName) : "Yaxınlıqda yeni çatdırılma var"
+    }, 60000);
+    logger.info("native yeni sifariş", event.params.id, nr);
+  }
+  if (!tokens.length) { logger.info("ONLINE (veb) kuryer tokeni yoxdur", event.params.id); return; }
 
   const where = after.restaurantName ? ("📍 " + after.restaurantName) : "Yaxınlıqda yeni çatdırılma var";
   const r = await sendToTokens(tokens, {
@@ -179,6 +225,23 @@ exports.notifyNewOrder = onDocumentWritten("orders/{id}", async (event) => {
     tag: "order-" + event.params.id
   });
   logger.info("yeni sifariş push", event.params.id, r);
+});
+
+/* 2b) Sifariş artıq "axtarılmır" (kimsə qəbul etdi / ləğv / vaxt bitdi) → bütün native kuryerlərdə
+   sifariş səsi və bildirişi kəsilsin. Kuryer imtina edəndə isə yalnız onun öz telefonunda kəsilir (serverə toxunmur). */
+exports.notifyOrderClosed = onDocumentWritten("orders/{id}", async (event) => {
+  const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  if (!before || before.status !== "searching_courier" || before.courierId) return;
+  if (after && after.status === "searching_courier" && !after.courierId) return;
+  const targets = [];
+  (await db.collection("couriers").get()).forEach((d) => {
+    const c = d.data() || {};
+    if (c.nativeApp === true && typeof c.fcmToken === "string" && c.fcmToken.length > 20) targets.push({ token: c.fcmToken, ref: d.ref });
+  });
+  if (!targets.length) return;
+  const r = await sendDataToTokens(targets, { type: "order_closed", orderId: String(event.params.id) }, 60000);
+  logger.info("native sifariş bağlandı", event.params.id, r);
 });
 
 /* 3) Yeni sifariş → həmin RESTORANIN telefonuna push (tətbiq bağlı olsa belə) */
