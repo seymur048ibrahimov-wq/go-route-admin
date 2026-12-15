@@ -2188,6 +2188,10 @@ window.__pushGate = function (enable) {
         <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20M16 15h2"/></svg>
         <span>Cüzdan / hədiyyə kartı</span>
       </button>
+      <button id="nav-allonline">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 11-12.8 0"/></svg>
+        <span>Hamını aktiv et</span>
+      </button>
       <button id="nav-demand">
         <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
         <span>Tələbat və smenlər</span>
@@ -3151,6 +3155,25 @@ window.__pushGate = function (enable) {
       <div class="bigBox" style="margin-top:16px;">
         <h2>Son balans əməliyyatları</h2>
         <table><thead><tr><th>Tarix</th><th>İstifadəçi</th><th>Məbləğ</th><th>Səbəb</th></tr></thead><tbody id="wlTxBody"></tbody></table>
+      </div>
+    </div>
+
+    <div id="allonline" class="page hidden">
+      <div class="section-head">
+        <div><h1>Hamını aktiv et</h1><p>Bir düymə ilə bütün kuryerləri və müştəriləri onlayn edin</p></div>
+      </div>
+      <div class="bigBox">
+        <div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:14px;">
+          <div><div style="color:#6b7280;font-size:13px;">Kuryerlər (onlayn / cəmi)</div><div id="aoCStat" style="font-size:24px;font-weight:700;">–</div></div>
+          <div><div style="color:#6b7280;font-size:13px;">Müştərilər (onlayn / cəmi)</div><div id="aoUStat" style="font-size:24px;font-weight:700;">–</div></div>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="btn-primary" id="aoCouriers">🛵 Bütün kuryerləri aktiv et</button>
+          <button class="btn-primary" id="aoUsers">👤 Bütün müştəriləri aktiv et</button>
+          <button class="btn-primary" id="aoBoth">✅ Hamısını aktiv et</button>
+        </div>
+        <p id="aoLog" style="margin-top:12px;color:#6b7280;font-size:14px;white-space:pre-wrap;"></p>
+        <p style="margin-top:8px;color:#9ca3af;font-size:12px;">Bloklanmış və təsdiqlənməmiş kuryerlər aktiv edilmir.</p>
       </div>
     </div>
 
@@ -6800,6 +6823,54 @@ document.getElementById('nav-homesections').addEventListener('click', (e) => sho
 document.getElementById('nav-rules').addEventListener('click', (e) => showPage('rules', e.currentTarget));
 document.getElementById('nav-wallet').addEventListener('click', (e) => showPage('wallet', e.currentTarget));
 document.getElementById('nav-demand').addEventListener('click', (e) => showPage('demand', e.currentTarget));
+document.getElementById('nav-allonline').addEventListener('click', (e) => { showPage('allonline', e.currentTarget); aoRefresh(); });
+
+/* ===== Hamını aktiv et: bütün kuryer və müştəriləri onlayn et ===== */
+async function aoRefresh() {
+  try {
+    const [c, u] = await Promise.all([getDocs(collection(db, 'couriers')), getDocs(collection(db, 'users'))]);
+    document.getElementById('aoCStat').textContent = c.docs.filter(d => d.data().status === 'online').length + ' / ' + c.size;
+    document.getElementById('aoUStat').textContent = u.docs.filter(d => d.data().status === 'online').length + ' / ' + u.size;
+  } catch (e) { console.error(e); }
+}
+async function aoSetOnline(colName, skip) {
+  const snap = await getDocs(collection(db, colName));
+  const targets = snap.docs.filter(d => !(skip && skip(d.data())));
+  for (let i = 0; i < targets.length; i += 400) {
+    const batch = _writeBatch(db);
+    targets.slice(i, i + 400).forEach(d => batch.update(doc(db, colName, d.id), { status: 'online', online: true, lastSeen: serverTimestamp() }));
+    await batch.commit();
+  }
+  return { done: targets.length, skipped: snap.size - targets.length };
+}
+async function aoRun(jobs, question) {
+  if (!confirm(question)) return;
+  const ids = ['aoCouriers', 'aoUsers', 'aoBoth'];
+  ids.forEach(id => document.getElementById(id).disabled = true);
+  const logEl = document.getElementById('aoLog');
+  logEl.textContent = 'İcra olunur…';
+  try {
+    const out = [];
+    if (jobs.includes('c')) {
+      const r = await aoSetOnline('couriers', c => c.isBlocked === true || c.isVerified === false);
+      out.push('🛵 Kuryer: ' + r.done + ' aktiv edildi' + (r.skipped ? ', ' + r.skipped + ' (bloklu/təsdiqsiz) keçildi' : ''));
+    }
+    if (jobs.includes('u')) {
+      const r = await aoSetOnline('users');
+      out.push('👤 Müştəri: ' + r.done + ' aktiv edildi');
+    }
+    logEl.textContent = out.join('\n');
+    try { __log('allOnline', 'couriers/_bulk', { jobs: jobs.join(',') }); } catch (e) {}
+    toast('Hamı aktiv edildi', 'success');
+    aoRefresh();
+  } catch (e) {
+    logEl.textContent = 'Xəta: ' + (e.code || '') + ' ' + (e.message || e);
+    toast('Xəta baş verdi', 'error');
+  } finally { ids.forEach(id => document.getElementById(id).disabled = false); }
+}
+document.getElementById('aoCouriers').addEventListener('click', () => aoRun(['c'], 'Bütün kuryerlər onlayn olsun?'));
+document.getElementById('aoUsers').addEventListener('click', () => aoRun(['u'], 'Bütün müştərilər onlayn olsun?'));
+document.getElementById('aoBoth').addEventListener('click', () => aoRun(['c', 'u'], 'Bütün kuryerlər və müştərilər onlayn olsun?'));
 
 /* ============================================================
    AXTARIŞ
