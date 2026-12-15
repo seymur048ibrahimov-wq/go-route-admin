@@ -3161,7 +3161,7 @@ window.__pushGate = function (enable) {
 
     <div id="allonline" class="page hidden">
       <div class="section-head">
-        <div><h1>Hamını aktiv et</h1><p>Bir düymə ilə bütün kuryerləri və müştəriləri onlayn və ya offline edin — kuryer tətbiqi bağlı olsa belə status dəyişir; kuryer istəsə özü də offline edə bilər</p></div>
+        <div><h1>Hamını aktiv et</h1><p>Bütün kuryerləri və müştəriləri bir düymə ilə, ya da kuryerləri aşağıdakı siyahıdan tək-tək onlayn və ya offline edin — kuryer tətbiqi bağlı olsa belə status dəyişir; kuryer istəsə özü də offline edə bilər</p></div>
       </div>
       <div class="bigBox">
         <div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:14px;">
@@ -3180,6 +3180,12 @@ window.__pushGate = function (enable) {
         </div>
         <p id="aoLog" style="margin-top:12px;color:#6b7280;font-size:14px;white-space:pre-wrap;"></p>
         <p style="margin-top:8px;color:#9ca3af;font-size:12px;">Bloklanmış və təsdiqlənməmiş kuryerlər aktiv edilmir.</p>
+      </div>
+      <div class="bigBox" style="margin-top:16px;">
+        <h2>🛵 Kuryerlər — tək-tək aktiv et</h2>
+        <div class="field" style="max-width:320px;"><input type="text" id="aoSearch" placeholder="Ad və ya telefon axtar…"></div>
+        <table><thead><tr><th>Kuryer</th><th>Telefon</th><th>Status</th><th></th></tr></thead><tbody id="aoCList"></tbody></table>
+        <div id="aoCEmpty" class="empty-state hidden"><b>Kuryer tapılmadı</b></div>
       </div>
     </div>
 
@@ -6855,13 +6861,46 @@ document.getElementById('nav-demand').addEventListener('click', (e) => showPage(
 document.getElementById('nav-allonline').addEventListener('click', (e) => { showPage('allonline', e.currentTarget); aoRefresh(); });
 
 /* ===== Hamını aktiv et: bütün kuryer və müştəriləri onlayn et ===== */
+let aoCouriers = [];
 async function aoRefresh() {
   try {
     const [c, u] = await Promise.all([getDocs(collection(db, 'couriers')), getDocs(collection(db, 'users'))]);
     document.getElementById('aoCStat').textContent = c.docs.filter(d => d.data().status === 'online').length + ' / ' + c.size;
     document.getElementById('aoUStat').textContent = u.docs.filter(d => d.data().status === 'online').length + ' / ' + u.size;
+    aoCouriers = c.docs.map(d => ({ id: d.id, ...d.data() }));
+    aoRenderList();
   } catch (e) { console.error(e); }
 }
+function aoRenderList() {
+  const body = document.getElementById('aoCList'); if (!body) return;
+  const q = (document.getElementById('aoSearch').value || '').trim().toLowerCase();
+  const list = aoCouriers.filter(c => !q || [c.name, c.surname, c.phone].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => (b.status === 'online') - (a.status === 'online') || courierFullName(a).localeCompare(courierFullName(b)));
+  document.getElementById('aoCEmpty').classList.toggle('hidden', list.length > 0);
+  body.innerHTML = list.map(c => {
+    const on = c.status === 'online';
+    const blocked = c.isBlocked === true || c.isVerified === false || c.isVerified === 0;
+    return `<tr><td>${esc(courierFullName(c))}${blocked ? ' <small style="color:#ef4444;">(bloklu/təsdiqsiz)</small>' : ''}</td>
+      <td>${esc(c.phone || '—')}</td>
+      <td>${on ? '<span style="color:#16a34a;font-weight:600;">● Onlayn</span>' : '<span style="color:#9ca3af;">○ Offline</span>'}</td>
+      <td>${blocked ? '' : `<button class="${on ? 'btn-secondary' : 'btn-primary'}" data-ao-id="${esc(c.id)}" data-ao-on="${on ? '0' : '1'}">${on ? '⏸ Offline et' : '▶ Aktiv et'}</button>`}</td></tr>`;
+  }).join('');
+}
+async function aoToggleOne(id, on) {
+  const patch = on ? { status: 'online', online: true, isAvailable: true, lastSeen: serverTimestamp() }
+                   : { status: 'offline', online: false, isAvailable: false };
+  try {
+    await _updateDoc(doc(db, 'couriers', id), patch);
+    try { __log(on ? 'courierOnline' : 'courierOffline', 'couriers/' + id, {}); } catch (e) {}
+    toast(on ? 'Kuryer aktiv edildi' : 'Kuryer offline edildi', 'success');
+    aoRefresh();
+  } catch (e) { toast('Xəta: ' + (e.code || e.message), 'error'); }
+}
+document.getElementById('aoCList').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-ao-id]'); if (!b) return;
+  b.disabled = true; aoToggleOne(b.dataset.aoId, b.dataset.aoOn === '1');
+});
+document.getElementById('aoSearch').addEventListener('input', aoRenderList);
 async function aoSetOnline(colName, skip, on = true) {
   const snap = await getDocs(collection(db, colName));
   const targets = snap.docs.filter(d => !(skip && skip(d.data(), d.id)));
