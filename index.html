@@ -2438,6 +2438,7 @@ window.__pushGate = function (enable) {
           <button class="btn-secondary" id="openNotifyRestaurantModalBtn">🔔 Restorana bildiriş göndər</button>
           <button class="btn-primary" id="openNewRestaurantModalBtn">+ Yeni restoran</button>
           <button class="btn-secondary" id="seedMenusBtn">🍽️ Hazır menyular yarat</button>
+          <button class="btn-secondary" id="seedSushiHouseBtn">🍣 Sushi House əlavə et</button>
           <button class="btn-secondary" id="seedShopsBtn">🛒 Hazır mağazalar yarat</button>
           <button class="btn-secondary" id="unseedMenusBtn">🗑️ Hazır menyuları sil</button>
         </div>
@@ -7840,6 +7841,12 @@ document.getElementById('seedMenusBtn').addEventListener('click', (e) => createM
 document.getElementById('seedShopsBtn').addEventListener('click', (e) => createMenus(e.currentTarget, SHOP_SETS, 2, 48, '🛒 Hazır mağazalar yarat',
   'Hələ yaradılmamış mağazalar əlavə edilsin? Müştəri tətbiqində görünəcək. Səhifəni bağlamayın.'));
 document.getElementById('unseedMenusBtn').addEventListener('click', (e) => deleteMenus(e.currentTarget));
+document.getElementById('seedSushiHouseBtn').addEventListener('click', (e) => {
+  const base = MENU_SETS.find((x) => x.key === 'sushi');
+  const sushiHouse = [{ key: 'sushihouse', cat: 'Restoranlar', names: ['Sushi House'], items: base.items + ';' + MENU_DRINKS }];
+  return createMenus(e.currentTarget, sushiHouse, 1, 60, '🍣 Sushi House əlavə et',
+    'Sushi House restoranı məhsulları ilə (rollar, içkilər) yaradılsın? Müştəri tətbiqində görünəcək. Səhifəni bağlamayın.');
+});
 
 function openBulkMenuFromList() { const id = currentProductsRestaurantId; closeProductsModal(); if (id) openBulkMenu(id); }
 window.openBulkMenuFromList = openBulkMenuFromList;
