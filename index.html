@@ -5820,31 +5820,54 @@ document.getElementById('discountManagerList').addEventListener('click', functio
   if (b) toggleProductDiscount(b.dataset.id);
 });
 async function bulkProductDiscounts(on) {
-  const targets = state.products.filter(p => {
-    const active = parseFloat(p.discountPercent) > 0;
-    return on ? (!active && parseFloat(p.discountPercentSaved) > 0) : active;
-  });
-  if (!targets.length) { toast(on ? 'Aktiv ediləcək saxlanmış endirim yoxdur' : 'Aktiv endirim yoxdur', 'info'); return; }
-  if (!confirm(`${targets.length} məhsulun endirimi ${on ? 'aktiv edilsin' : 'söndürülsün'}?`)) return;
+  const pctOf = p => parseFloat(p.discountPercentSaved) || parseFloat(p.discountPercent) || 0;
+  let targets, applyNew = 0;
+  if (on) {
+    // Canlı olmayan (passiv və ya müddəti bitmiş) və faizi bilinən bütün endirimlər
+    targets = state.products.filter(p => !discountIsLive(p) && pctOf(p) > 0);
+    if (!targets.length) {
+      // Saxlanmış endirim yoxdursa: faiz soruş və endirimi olmayan bütün məhsullara tətbiq et
+      const free = state.products.filter(p => !(pctOf(p) > 0));
+      if (!free.length) { toast('Aktiv ediləcək məhsul yoxdur', 'info'); return; }
+      const v = prompt(`Saxlanmış endirim yoxdur.\nBütün ${free.length} məhsula tətbiq ediləcək endirim faizi (1–95):`, '10');
+      if (v === null) return;
+      applyNew = parseFloat(String(v).replace(',', '.')) || 0;
+      if (applyNew <= 0 || applyNew > 95) { toast('Endirim 1 ilə 95 arasında olmalıdır', 'error'); return; }
+      targets = free;
+    }
+  } else {
+    targets = state.products.filter(p => parseFloat(p.discountPercent) > 0);
+    if (!targets.length) { toast('Aktiv endirim yoxdur', 'info'); return; }
+  }
+  const msg = applyNew
+    ? `${targets.length} məhsula -${applyNew}% endirim tətbiq edilsin və dərhal aktiv olsun?`
+    : `${targets.length} məhsulun endirimi ${on ? 'aktiv edilsin' : 'söndürülsün'}?`;
+  if (!confirm(msg)) return;
+  const btn = document.getElementById(on ? 'discountsActivateAll' : 'discountsDeactivateAll');
+  const oldTxt = btn ? btn.textContent : '';
+  if (btn) btn.disabled = true;
   try {
     for (let i = 0; i < targets.length; i += 400) {
       const batch = writeBatch(db);
       targets.slice(i, i + 400).forEach(p => {
         const price = parseFloat(p.price) || 0;
         if (on) {
-          const pct = parseFloat(p.discountPercentSaved);
-          batch.update(doc(db, 'products', p.id), { isDiscountActive: true, discountPercent: pct, discountedPrice: (price - price * pct / 100).toFixed(2), discountEndsAt: 0 });
+          const pct = applyNew || pctOf(p);
+          batch.update(doc(db, 'products', p.id), { isDiscountActive: true, discountPercent: pct, discountPercentSaved: pct, discountedPrice: (price - price * pct / 100).toFixed(2), discountEndsAt: 0 });
         } else {
           const pct = parseFloat(p.discountPercent);
           batch.update(doc(db, 'products', p.id), { isDiscountActive: false, discountPercentSaved: pct, discountPercent: 0, discountedPrice: '', discountEndsAt: 0 });
         }
       });
       await batch.commit();
+      if (btn) btn.textContent = `⏳ ${Math.min(i + 400, targets.length)} / ${targets.length}`;
     }
-    toast(on ? 'Bütün endirimlər aktiv edildi' : 'Bütün endirimlər söndürüldü', 'success');
+    toast(on ? `${targets.length} məhsulun endirimi aktiv edildi` : `${targets.length} məhsulun endirimi söndürüldü`, 'success');
   } catch (err) {
     console.error(err);
-    toast('Kütləvi əməliyyat alınmadı', 'error');
+    toast('Kütləvi əməliyyat alınmadı: ' + (err && err.code ? err.code : 'xəta'), 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = oldTxt; }
   }
 }
 document.getElementById('discountsActivateAll').addEventListener('click', () => bulkProductDiscounts(true));
@@ -6837,9 +6860,11 @@ async function aoRefresh() {
 async function aoSetOnline(colName, skip) {
   const snap = await getDocs(collection(db, colName));
   const targets = snap.docs.filter(d => !(skip && skip(d.data())));
+  // Kuryer: sifariş push-unu göndərən funksiya və kuryer tətbiqi "isAvailable"-a da baxır — onsuz "online" boş sözdür
+  const extra = colName === 'couriers' ? { isAvailable: true } : {};
   for (let i = 0; i < targets.length; i += 400) {
     const batch = _writeBatch(db);
-    targets.slice(i, i + 400).forEach(d => batch.update(doc(db, colName, d.id), { status: 'online', online: true, lastSeen: serverTimestamp() }));
+    targets.slice(i, i + 400).forEach(d => batch.update(doc(db, colName, d.id), Object.assign({ status: 'online', online: true, lastSeen: serverTimestamp() }, extra)));
     await batch.commit();
   }
   return { done: targets.length, skipped: snap.size - targets.length };
@@ -6853,7 +6878,7 @@ async function aoRun(jobs, question) {
   try {
     const out = [];
     if (jobs.includes('c')) {
-      const r = await aoSetOnline('couriers', c => c.isBlocked === true || c.isVerified === false);
+      const r = await aoSetOnline('couriers', c => c.isBlocked === true || c.isVerified === false || c.isVerified === 0);
       out.push('🛵 Kuryer: ' + r.done + ' aktiv edildi' + (r.skipped ? ', ' + r.skipped + ' (bloklu/təsdiqsiz) keçildi' : ''));
     }
     if (jobs.includes('u')) {
