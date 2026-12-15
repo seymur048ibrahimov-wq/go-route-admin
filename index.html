@@ -7778,7 +7778,7 @@ async function createMenus(btn, sets, perSet, offset, label, question) {
       for (let s = 0; s < sets.length; s++) {
         const set = sets[s], id = menuRestaurantId(set, n), name = set.names[n], num = offset + n * sets.length + s;
         if (set.cat && (await getDoc(doc(db, 'restaurants', id))).exists()) continue;
-        const lat = +(40.372 + (num % 7) * 0.009).toFixed(5), lng = +(49.805 + Math.floor(num / 7) * 0.012).toFixed(5);
+        const lat = set.lat != null ? set.lat : +(40.372 + (num % 7) * 0.009).toFixed(5), lng = set.lng != null ? set.lng : +(49.805 + Math.floor(num / 7) * 0.012).toFixed(5);
         const address = 'Bakı';
         const rows = (set.cat ? set.items : set.items + ';' + MENU_DRINKS).split(';').map((r) => r.split('|'));
         const products = [];
@@ -7841,10 +7841,30 @@ document.getElementById('seedMenusBtn').addEventListener('click', (e) => createM
 document.getElementById('seedShopsBtn').addEventListener('click', (e) => createMenus(e.currentTarget, SHOP_SETS, 2, 48, '🛒 Hazır mağazalar yarat',
   'Hələ yaradılmamış mağazalar əlavə edilsin? Müştəri tətbiqində görünəcək. Səhifəni bağlamayın.'));
 document.getElementById('unseedMenusBtn').addEventListener('click', (e) => deleteMenus(e.currentTarget));
-document.getElementById('seedSushiHouseBtn').addEventListener('click', (e) => {
+document.getElementById('seedSushiHouseBtn').addEventListener('click', async (e) => {
+  const btn = e.currentTarget;
+  /* Bakı mərkəzi — müştərilərin böyük hissəsi üçün 15 km çatdırılma radiusuna düşür */
+  const LAT = 40.4093, LNG = 49.8671, id = 'menu_sushihouse_0';
+  try {
+    const existing = await getDoc(doc(db, 'restaurants', id));
+    if (existing.exists()) {
+      if (!confirm('Sushi House artıq var. Koordinatı Bakı mərkəzinə köçürüb təsdiqlənmiş və aktiv edək?')) return;
+      btn.disabled = true;
+      await _updateDoc(doc(db, 'restaurants', id), { restaurantLat: LAT, restaurantLng: LNG, geohash: encodeGeohash(LAT, LNG, 9), active: true, isVerified: true });
+      const snap = await getDocs(query(collection(db, 'products'), where('restaurantId', '==', id)));
+      for (let k = 0; k < snap.docs.length; k += 400) {
+        const batch = writeBatch(db);
+        snap.docs.slice(k, k + 400).forEach((d) => batch.update(d.ref, { restaurantLat: LAT, restaurantLng: LNG }));
+        await batch.commit();
+      }
+      toast('Sushi House koordinatı yeniləndi', 'success');
+      btn.disabled = false;
+      return;
+    }
+  } catch (err) { console.error(err); toast(explainErr(err), 'error'); btn.disabled = false; return; }
   const base = MENU_SETS.find((x) => x.key === 'sushi');
-  const sushiHouse = [{ key: 'sushihouse', cat: 'Restoranlar', names: ['Sushi House'], items: base.items + ';' + MENU_DRINKS }];
-  return createMenus(e.currentTarget, sushiHouse, 1, 60, '🍣 Sushi House əlavə et',
+  const sushiHouse = [{ key: 'sushihouse', cat: 'Restoranlar', names: ['Sushi House'], items: base.items + ';' + MENU_DRINKS, lat: LAT, lng: LNG }];
+  return createMenus(btn, sushiHouse, 1, 60, '🍣 Sushi House əlavə et',
     'Sushi House restoranı məhsulları ilə (rollar, içkilər) yaradılsın? Müştəri tətbiqində görünəcək. Səhifəni bağlamayın.');
 });
 
