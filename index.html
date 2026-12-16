@@ -5144,7 +5144,7 @@ function isRestaurantOpenNow(r) {
 
 function renderRestaurants() {
   const grid = document.getElementById('restaurantsGrid');
-  const filtered = state.restaurants.filter(r => matchesSearch([r.name, r.restaurantAddress, r.phone]));
+  const filtered = state.restaurants.filter(r => matchesSearch([r.name, r.restaurantAddress, r.phone, r.email]));
   grid.innerHTML = filtered.map(r => {
     const balance = restaurantAvailableBalance(r.id, r.commission);
     const orderCount = ordersCountForRestaurant(r.id);
@@ -5160,6 +5160,7 @@ function renderRestaurants() {
       ${openNow !== null ? `<div class="entity-top" style="margin-top:6px;"><span class="badge ${openNow ? 'success' : 'warning'}">${openNow ? '🟢 Açıqdır' : '🔒 Bağlıdır'}${hoursLabel ? ' · ' + hoursLabel : ''}</span></div>` : ''}
       <h4>${esc(r.name)}${r.chain ? ` <span class="stat-pill">${esc(r.chain)}</span>` : ''}</h4>
       <div class="entity-sub">${esc(r.restaurantAddress || '—')} · Komissiya ${r.commission ?? 0}%</div>
+      <div class="card-line">✉️ Gmail: ${r.email ? `<b style="user-select:all;word-break:break-all;">${esc(r.email)}</b> <a href="#" data-action="copy-email" data-id="${r.id}" style="margin-left:6px;">Kopyala</a>` : '<b>—</b>'}</div>
       <div class="card-line">💳 Kart: <b>${esc(maskCard(partyCardRaw('restaurant', r)))}</b></div>
       <div class="entity-stats">
         <div><b>${orderCount}</b>Sifariş</div>
@@ -5190,6 +5191,12 @@ document.getElementById('restaurantsGrid').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const id = btn.dataset.id;
+  if (btn.dataset.action === 'copy-email') {
+    e.preventDefault();
+    const r = state.restaurants.find(x => x.id === id);
+    if (r && r.email) { (navigator.clipboard ? navigator.clipboard.writeText(r.email) : Promise.reject()).then(() => toast('E-poçt kopyalandı', 'success')).catch(() => toast(r.email, 'info')); }
+    return;
+  }
   if (btn.dataset.action === 'toggle-active') toggleRestaurantActive(id);
   if (btn.dataset.action === 'toggle-ad') toggleRestaurantAd(id);
   if (btn.dataset.action === 'delete-restaurant') deleteRestaurant(id);
