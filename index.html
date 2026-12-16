@@ -3858,7 +3858,7 @@ function __osmLayer(m){ /* Google Maps plitələri avtomatik gəlir — əlavə 
    hesabı yaratmağa imkan verir.
    ============================================================ */
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js";
 import { getFirestore, collection, addDoc as _addDoc, onSnapshot, doc, setDoc as _setDoc, getDoc, updateDoc as _updateDoc, deleteDoc as _deleteDoc, query, where, getDocs, orderBy, serverTimestamp, increment, writeBatch as _writeBatch, limit as fsLimit } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
 import { getMessaging, getToken, onMessage, isSupported } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-messaging.js";
 
@@ -5180,6 +5180,7 @@ function renderRestaurants() {
       </div>
       <div class="entity-foot">
         <button class="btn-secondary" data-action="notify-restaurant" data-id="${r.id}" style="flex:1;">🔔 Bildiriş göndər</button>
+        <button class="btn-secondary" data-action="reset-pass-restaurant" data-id="${r.id}" style="flex:1;">🔑 Şifrəni sıfırla</button>
         <button class="btn-ghost-danger" data-action="delete-restaurant" data-id="${r.id}" style="flex:1;">Sil</button>
       </div>
     </div>`;
@@ -5191,6 +5192,13 @@ document.getElementById('restaurantsGrid').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   const id = btn.dataset.id;
+  if (btn.dataset.action === 'reset-pass-restaurant') {
+    const r = state.restaurants.find(x => x.id === id);
+    if (!r || !r.email) { toast('Bu restoranın e-poçtu yoxdur', 'error'); return; }
+    if (!confirm(r.email + ' ünvanına şifrə sıfırlama linki göndərilsin?')) return;
+    sendPasswordResetEmail(auth, r.email).then(() => toast('Sıfırlama linki göndərildi: ' + r.email, 'success')).catch(err => toast(explainErr(err), 'error'));
+    return;
+  }
   if (btn.dataset.action === 'copy-email') {
     e.preventDefault();
     const r = state.restaurants.find(x => x.id === id);
