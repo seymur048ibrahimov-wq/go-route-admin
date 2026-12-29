@@ -343,7 +343,17 @@ exports.registerPush = onCall(async (req) => {
   const role = req.data && req.data.role === "courier" ? "courier" : "customer";
   const id = createHash("sha256").update(token).digest("hex");
   const doc = { fcmToken: token, role, updatedAt: FieldValue.serverTimestamp() };
-  if (req.auth && req.auth.uid) doc.uid = req.auth.uid;
+  /* Çıxışdan sonra köhnə istifadəçinin bildirişləri bu cihaza getməsin */
+  doc.uid = req.auth && req.auth.uid ? req.auth.uid : FieldValue.delete();
   await db.collection("pushTokens").doc(id).set(doc, { merge: true });
   return { ok: true };
+});
+
+/* Komissiya dərəcəsini sifarişə server yazır: sonradan dəyişsə köhnə hesablar dəyişmir, müştəri də saxtalaşdıra bilmir */
+exports.stampCommissionRate = onDocumentCreated("orders/{id}", async (event) => {
+  const order = event.data && event.data.data();
+  if (!order || !order.restaurantId) return;
+  const r = await db.collection("restaurants").doc(String(order.restaurantId)).get();
+  const rate = r.exists && r.get("commission") != null ? Number(r.get("commission")) || 0 : null;
+  if (rate !== null) await event.data.ref.update({ commissionRate: rate });
 });

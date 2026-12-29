@@ -3859,7 +3859,7 @@ function __osmLayer(m){ /* Google Maps plitələri avtomatik gəlir — əlavə 
    ============================================================ */
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, createUserWithEmailAndPassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-auth.js";
-import { getFirestore, collection, addDoc as _addDoc, onSnapshot, doc, setDoc as _setDoc, getDoc, updateDoc as _updateDoc, deleteDoc as _deleteDoc, query, where, getDocs, orderBy, serverTimestamp, increment, writeBatch as _writeBatch, limit as fsLimit } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
+import { getFirestore, collection, addDoc as _addDoc, onSnapshot, doc, setDoc as _setDoc, getDoc, updateDoc as _updateDoc, deleteDoc as _deleteDoc, query, where, getDocs, orderBy, serverTimestamp, increment, writeBatch as _writeBatch, limit as fsLimit, runTransaction } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
 import { getMessaging, getToken, onMessage, isSupported } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-messaging.js";
 
 const firebaseConfig = {
@@ -4093,10 +4093,13 @@ function courierAvailableBalance(courierId) {
   const bonus = (state.bonusAwards || []).filter(a => a.courierId === courierId).reduce((s, a) => s + (parseFloat(a.amount) || 0), 0);
   return Math.max(0, earned + bonus - withdrawn);
 }
+/* Restoranın payı: çatdırılma haqqı çıxılır; komissiya sifariş anındakı dərəcə ilə hesablanır. */
+function orderGoods(o) { return Math.max(0, (parseFloat(o.totalAmount || o.price) || 0) - (parseFloat(o.deliveryFee) || 0)); }
+function orderRate(o, fallback) { return o.commissionRate != null ? Number(o.commissionRate) || 0 : Number(fallback) || 0; }
+
 function restaurantAvailableBalance(restaurantId, commissionRate) {
   const delivered = state.orders.filter(o => o.restaurantId === restaurantId && o.status === 'delivered');
-  const grossTotal = delivered.reduce((s, o) => s + parseFloat(o.totalAmount || o.price || 0), 0);
-  const net = grossTotal * (1 - (Number(commissionRate) || 0) / 100);
+  const net = delivered.reduce((s, o) => s + orderGoods(o) * (1 - orderRate(o, commissionRate) / 100), 0);
   const withdrawn = state.withdrawals
     .filter(w => w.restaurantId === restaurantId && w.status !== 'rejected' && w.status !== 'cancelled')
     .reduce((s, w) => s + parseFloat(w.amount || 0), 0);
@@ -5339,7 +5342,7 @@ function renderTransactions() {
   const commission = delivered.reduce((s, o) => {
     const rest = state.restaurants.find(r => r.id === o.restaurantId);
     const rate = rest && rest.commission != null ? Number(rest.commission) : Number(state.settings.commission || 0);
-    return s + (parseFloat(o.totalAmount || o.price || 0) * rate / 100);
+    return s + (orderGoods(o) * orderRate(o, rate) / 100);
   }, 0);
   const courierPay = delivered.reduce((s, o) => s + parseFloat(o.courierFee || o.courierEarn || 0), 0);
 
@@ -5449,7 +5452,12 @@ async function approveWithdrawal(id) {
     // ("bloklanıb") - ona görə TƏSDİQLƏNƏNDƏ balansı BİR DAHA azaltmırıq (əks halda
     // məbləğ iki dəfə çıxılmış olardı). Təsdiq yalnız statusu və pul köçürməsinin
     // faktiki edildiyini qeyd edir.
-    await updateDoc(doc(db, 'withdrawals', id), { status: 'approved', processedAt: serverTimestamp(), commission, payout });
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'withdrawals', id), snap = await tx.get(ref);
+      if (!snap.exists() || snap.data().status !== 'pending') throw new Error('NOT_PENDING');
+      tx.update(ref, { status: 'approved', processedAt: serverTimestamp(), commission, payout });
+    });
+    __log('update', 'withdrawals/' + id, { status: 'approved', commission, payout });
     await addDoc(collection(db, 'transactions'), {
       party: `${withdrawalPartyName(w)} (${withdrawalTypeLabel(w).toLowerCase()})`,
       amount: payout, commission, status: 'Ödənilib', method: 'card', detail: w.card || '',
@@ -5458,7 +5466,7 @@ async function approveWithdrawal(id) {
     toast(`${money(payout)} AZN köçürüldü olaraq qeyd edildi`, 'success');
   } catch (err) {
     console.error(err);
-    toast('Əməliyyat zamanı xəta baş verdi', 'error');
+    toast(err.message === 'NOT_PENDING' ? 'Bu sorğu artıq emal edilib' : 'Əməliyyat zamanı xəta baş verdi', 'error');
   }
 }
 
@@ -5473,14 +5481,20 @@ async function rejectWithdrawal(id) {
     // balansı admin panelində fərqli (canlı hesablanan) üsulla idarə olunur, ona görə
     // "restoran" tipli sorğular üçün buradan heç nə dəyişdirilmir (restoran panelinə
     // baxılmayıb, ona görə oradakı sxemə toxunulmadı).
-    await updateDoc(doc(db, 'withdrawals', id), { status: 'rejected', processedAt: serverTimestamp() });
-    if ((w.type === 'courier' || w.courierId) && w.courierId) {
-      await updateDoc(doc(db, 'couriers', w.courierId), { walletBalance: increment(Number(w.amount || 0)) });
-    }
+    await runTransaction(db, async (tx) => {
+      const ref = doc(db, 'withdrawals', id), snap = await tx.get(ref);
+      if (!snap.exists() || snap.data().status !== 'pending') throw new Error('NOT_PENDING');
+      const d = snap.data();
+      let courierRef = null;
+      if (d.courierId) { courierRef = doc(db, 'couriers', d.courierId); if (!(await tx.get(courierRef)).exists()) courierRef = null; }
+      tx.update(ref, { status: 'rejected', processedAt: serverTimestamp() });
+      if (courierRef) tx.update(courierRef, { walletBalance: increment(Number(d.amount || 0)) });
+    });
+    __log('update', 'withdrawals/' + id, { status: 'rejected' });
     toast('Sorğu rədd edildi, məbləğ balansa qaytarıldı', 'info');
   } catch (err) {
     console.error(err);
-    toast('Əməliyyat zamanı xəta baş verdi', 'error');
+    toast(err.message === 'NOT_PENDING' ? 'Bu sorğu artıq emal edilib' : 'Əməliyyat zamanı xəta baş verdi', 'error');
   }
 }
 
@@ -6504,11 +6518,11 @@ function reportData(rng) {
     }
     const isDel = o.status === 'delivered', isCan = o.status === 'cancelled';
     const val = reportMode === 'courier' ? (isDel ? (parseFloat(o.courierEarn ?? o.courierFee ?? 0) || 0) : 0)
-                                          : reportMode === 'restaurant' ? (isDel ? (parseFloat(o.totalAmount || o.price) || 0) : 0)
+                                          : reportMode === 'restaurant' ? (isDel ? orderGoods(o) : 0)
                                           : (isCan ? 0 : (parseFloat(o.totalAmount) || 0));
     const disc = parseFloat(o.productDiscountTotal || 0) + parseFloat(o.couponDiscountAmount || 0);
     const r = rows.get(id) || { id, name, total: 0, delivered: 0, cancelled: 0, amount: 0, discount: 0 };
-    r.total++; if (isDel) r.delivered++; if (isCan) r.cancelled++; r.amount += val; r.discount += (isCan ? 0 : disc);
+    r.total++; if (isDel) r.delivered++; if (isCan) r.cancelled++; r.amount += val; if (reportMode === 'restaurant' && isDel) { const rs = state.restaurants.find(x => x.id === o.restaurantId); r.comm = (r.comm || 0) + val * orderRate(o, rs && rs.commission != null ? rs.commission : state.settings.commission) / 100; } r.discount += (isCan ? 0 : disc);
     rows.set(id, r);
     total++; if (isDel) delivered++; if (isCan) cancelled++; amount += val;
     const k = bucketKey(d);
@@ -7345,6 +7359,13 @@ document.getElementById('restaurantForm').addEventListener('submit', async (e) =
       const adFields = adPromoted
         ? { adPromoted: true, adPromotedAt: prev.adPromoted === true && prev.adPromotedAt ? prev.adPromotedAt : Date.now() }
         : { adPromoted: false };
+      const prevRest = state.restaurants.find(x => x.id === editingRestaurantId);
+      const prevRate = prevRest && prevRest.commission != null ? Number(prevRest.commission) || 0 : Number(state.settings.commission || 0);
+      if (prevRate !== commission) {
+        for (const o of state.orders.filter(o => o.restaurantId === editingRestaurantId && o.commissionRate == null)) {
+          await updateDoc(doc(db, 'orders', o.id), { commissionRate: prevRate });
+        }
+      }
       await updateDoc(doc(db, 'restaurants', editingRestaurantId), Object.assign({ name, phone, chain, photoURL, commission, isVerified, openTime, closeTime, autoHours, restaurantAddress, restaurantLat, restaurantLng, geohash }, adFields));
       toast('Restoran məlumatları yeniləndi', 'success');
     } else {
@@ -8343,7 +8364,7 @@ function renderMapMarkers() {
 function restRowCalc(r) {
   const rest = state.restaurants.find(x => x.id === r.id);
   const rate = rest && rest.commission != null ? Number(rest.commission) || 0 : Number(state.settings.commission || 0);
-  const commission = r.amount * rate / 100;
+  const commission = r.comm || 0;
   return { rate, commission, net: r.amount - commission };
 }
 function restRowHtml(r) {
@@ -8364,7 +8385,7 @@ function reportDetailSections() {
   const courRate = (o) => { const c = state.couriers.find(x => x.id === o.courierId); return c ? Number(c.commissionrate) || 0 : 0; };
 
   const revenue = sum(delivered, amt);
-  const restComm = sum(delivered, o => amt(o) * restRate(o) / 100);
+  const restComm = sum(delivered, o => orderGoods(o) * orderRate(o, restRate(o)) / 100);
   const courierGross = sum(delivered, fee);
   const courierComm = sum(delivered, o => fee(o) * courRate(o) / 100);
   const discount = sum(live, o => (parseFloat(o.productDiscountTotal) || 0) + (parseFloat(o.couponDiscountAmount) || 0));
@@ -8375,7 +8396,7 @@ function reportDetailSections() {
     ['Dövriyyə (çatdırılan)', A(revenue)],
     ['Orta çek', delivered.length ? A(revenue / delivered.length) : A(0)],
     ['Restoran komissiyası', A(restComm)],
-    ['Restorana xalis ödəniləcək', A(revenue - restComm)],
+    ['Restorana xalis ödəniləcək', A(sum(delivered, orderGoods) - restComm)],
     ['Kuryer haqqı (ümumi)', A(courierGross)],
     ['Kuryer komissiyası', A(courierComm)],
     ['Kuryerə xalis', A(courierGross - courierComm)],
@@ -9051,7 +9072,7 @@ function renderOwner(full) {
   const cancelled = today.filter((o) => o.status === 'cancelled');
   const delMonth = state.orders.filter((o) => { const d = tsToDate(o.createdAt); return d && d >= m0 && o.status === 'delivered'; });
   const commRate = (o) => { const r = state.restaurants.find((x) => x.id === o.restaurantId); const c = r && r.commission != null ? Number(r.commission) : Number(state.settings.commission || 0); return isNaN(c) ? 0 : c; };
-  const commMonth = delMonth.reduce((s, o) => s + (parseFloat(o.totalAmount || o.price) || 0) * commRate(o) / 100, 0);
+  const commMonth = delMonth.reduce((s, o) => s + orderGoods(o) * orderRate(o, commRate(o)) / 100, 0);
   const feeMonth = delMonth.reduce((s, o) => s + (parseFloat(o.deliveryFee) || 0), 0);
   const pendW = state.withdrawals.filter((w) => w.status === 'pending');
   const pendAmt = pendW.reduce((s, w) => s + (withdrawalPayout(w) || 0), 0);
@@ -9778,7 +9799,14 @@ document.getElementById('performance').addEventListener('click', async (e) => {
       const b = state.courierBonuses.find(x => x.id === aw.dataset.pfaward), c = state.couriers.find(x => x.id === aw.dataset.courier);
       if (!b || !c) return; const w = bonusWindow(b);
       if (!confirm(`${courierFullName(c)} kuryerinə ${money(b.reward)} AZN bonus verilsin?`)) return;
-      await setDoc(doc(db, 'bonusAwards', `${b.id}_${c.id}_${w.key}`), { bonusId: b.id, courierId: c.id, courierName: courierFullName(c), title: b.title, amount: +b.reward, periodKey: w.key, createdAt: Date.now() });
+      await runTransaction(db, async (tx) => {
+        const awardRef = doc(db, 'bonusAwards', `${b.id}_${c.id}_${w.key}`), courierRef = doc(db, 'couriers', c.id);
+        if ((await tx.get(awardRef)).exists()) throw new Error('Bu bonus artıq verilib');
+        if (!(await tx.get(courierRef)).exists()) throw new Error('Kuryer tapılmadı');
+        tx.set(awardRef, { bonusId: b.id, courierId: c.id, courierName: courierFullName(c), title: b.title, amount: +b.reward, periodKey: w.key, createdAt: Date.now(), credited: true });
+        tx.update(courierRef, { walletBalance: increment(+b.reward || 0), totalEarnings: increment(+b.reward || 0) });
+      });
+      __log('set', 'bonusAwards/' + `${b.id}_${c.id}_${w.key}`, { title: b.title, amount: +b.reward });
       toast('Bonus verildi — kuryerin balansına əlavə olundu', 'success');
     }
     if (bt) {
