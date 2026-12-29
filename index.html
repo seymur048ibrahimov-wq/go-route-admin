@@ -5297,6 +5297,7 @@ function renderUsers() {
       <td>${ordersCountForUser(u.id)}</td>
       <td>
         <div class="row-actions">
+          ${u.giftClaimRequestedAt ? (u.giftDeliveredAt ? '<span class="badge success">🎁 Verilib</span>' : `<button class="btn-secondary" data-action="gift-done" data-id="${u.id}">🎁 Hədiyyə istəyir — verildi</button>`) : ''}
           <button class="btn-ghost-danger" data-action="delete-user" data-id="${u.id}">Sil</button>
         </div>
       </td>
@@ -5309,6 +5310,9 @@ document.getElementById('usersBody').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-action]');
   if (!btn) return;
   if (btn.dataset.action === 'delete-user') deleteUser(btn.dataset.id);
+  if (btn.dataset.action === 'gift-done' && confirm('Hədiyyə müştəriyə verildi?')) {
+    updateDoc(doc(db, 'users', btn.dataset.id), { giftDeliveredAt: serverTimestamp() }).then(() => toast('Qeyd edildi', 'success')).catch(err => toast(explainErr(err), 'error'));
+  }
 });
 
 /* ============================================================
@@ -7114,9 +7118,7 @@ document.getElementById('notifNewOrder').addEventListener('click', async (e) => 
   } catch (err) { console.error(err); }
 });
 
-document.getElementById('refreshBtn').addEventListener('click', () => {
-  toast('Məlumatlar yeniləndi', 'success');
-});
+document.getElementById('refreshBtn').addEventListener('click', () => location.reload());
 
 window.addEventListener('beforeunload', () => { teardownRealtime(); });
 
