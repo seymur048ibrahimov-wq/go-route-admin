@@ -357,3 +357,38 @@ exports.stampCommissionRate = onDocumentCreated("orders/{id}", async (event) => 
   const rate = r.exists && r.get("commission") != null ? Number(r.get("commission")) || 0 : null;
   if (rate !== null) await event.data.ref.update({ commissionRate: rate });
 });
+
+/* Dost dəvəti bonusu: dəvət olunanın ilk sifarişi çatdırılanda dəvət edənə 3 AZN-lik şəxsi kupon */
+const REFERRAL_BONUS_AZN = 3;
+exports.rewardReferral = onDocumentWritten("orders/{id}", async (event) => {
+  const before = event.data && event.data.before && event.data.before.data();
+  const after = event.data && event.data.after && event.data.after.data();
+  if (!after || after.status !== "delivered" || (before && before.status === "delivered")) return;
+  const uid = String(after.userId || "");
+  if (!uid) return;
+  const userRef = db.collection("users").doc(uid);
+  const me = (await userRef.get()).data();
+  if (!me || !me.referredBy || me.referralRewardedAt) return;
+  const code = String(me.referredBy).trim().toUpperCase();
+  const found = await db.collection("users").where("inviteCode", "==", code).limit(1).get();
+  let inviterId = found.empty ? null : found.docs[0].id;
+  if (!inviterId) {
+    /* Google/Apple ilə qeydiyyatda inviteCode yazılmır: kod uid-dən yaranır */
+    const all = await db.collection("users").select().get();
+    const hit = all.docs.find((d) => "BG" + d.id.slice(0, 6).toUpperCase() === code);
+    inviterId = hit ? hit.id : null;
+  }
+  if (!inviterId || inviterId === uid) return;
+  await db.runTransaction(async (t) => {
+    const fresh = await t.get(userRef);
+    if (fresh.get("referralRewardedAt")) return;
+    const promoRef = db.collection("promoCodes").doc("REF_" + uid);
+    t.set(promoRef, {
+      code: "DOST" + createHash("sha256").update(uid + Date.now()).digest("hex").slice(0, 6).toUpperCase(),
+      discountType: "fixed", discountValue: REFERRAL_BONUS_AZN, minOrderAmount: 0, maxUses: 1, usedCount: 0,
+      expiryDate: new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10),
+      active: true, ownerId: inviterId, createdAt: Date.now()
+    });
+    t.update(userRef, { referralRewardedAt: FieldValue.serverTimestamp() });
+  });
+});
